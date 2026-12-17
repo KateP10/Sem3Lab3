@@ -1,95 +1,166 @@
 #pragma once
-#include <cstddef> //std::size_t
+
+#include <cstddef>   //std::size_t
 #include <stdexcept> //std::out_of_range
-#include <utility> //std::move
+#include <utility>   //std::move
 
 namespace lab2 {
 
-    // ================= Maybe<T> =================
+    // ================= Maybe =================
     //замена std::optional
-    template<typename T>
+    template<typename StoredValueType>
     struct Maybe {
-        bool has = false;
-        T value{};
+        bool hasValue = false;              //признак наличия значения
+        StoredValueType storedValue{};      //само значение
     };
 
-    // ================= Sequence<T> =================
-    template<typename T>
+    // ================= Sequence =================
+    template<typename ElementType>
     class Sequence {
     public:
         virtual ~Sequence() = default;
-        virtual T& Get(std::size_t i) = 0; //получить элемент по индексу (не const)
-        virtual const T& Get(std::size_t i) const = 0; //получить элемент по индексу (const)
-        virtual void Set(std::size_t i, const T& v) = 0; //установить элемент по индексу
-        virtual void Append(const T& v) = 0; //добавить элемент в конец
-        virtual std::size_t Length() const = 0; //количество элементов
+
+        //получить элемент по индексу (не const)
+        virtual ElementType& Get(std::size_t index) = 0;
+
+        //получить элемент по индексу (const)
+        virtual const ElementType& Get(std::size_t index) const = 0;
+
+        //установить элемент по индексу
+        virtual void Set(std::size_t index, const ElementType& value) = 0;
+
+        //добавить элемент в конец
+        virtual void Append(const ElementType& value) = 0;
+
+        //количество элементов
+        virtual std::size_t Length() const = 0;
     };
 
-    // ================= ArraySequence<T> =================
-    template<typename T>
-    class ArraySequence : public Sequence<T> { //динамический массив
+    // ================= ArraySequence =================
+    template<typename ElementType>
+    class ArraySequence : public Sequence<ElementType> { //динамический массив
     public:
         ArraySequence() = default;
-        ArraySequence(const ArraySequence& o) { copyFrom(o); } //конструктор копирования
-        ArraySequence(ArraySequence&& o) noexcept : data_(o.data_), size_(o.size_), cap_(o.cap_) { ////move-конструктор
-            o.data_ = nullptr;
-            o.size_ = 0;
-            o.cap_ = 0;
+
+        //конструктор копирования
+        ArraySequence(const ArraySequence& otherSequence) {
+            copyElementsFrom(otherSequence);
         }
-        ArraySequence& operator=(const ArraySequence& o) { //move-конструктор
-            if (this != &o) {
-                delete[] data_;
-                data_ = nullptr;
-                size_ = 0; 
-                cap_ = 0;
-                copyFrom(o);
+
+        //move-конструктор
+        ArraySequence(ArraySequence&& otherSequence) noexcept
+            : dataBuffer_(otherSequence.dataBuffer_),
+            elementCount_(otherSequence.elementCount_),
+            capacity_(otherSequence.capacity_) {
+            otherSequence.dataBuffer_ = nullptr;
+            otherSequence.elementCount_ = 0;
+            otherSequence.capacity_ = 0;
+        }
+
+        //оператор копирующего присваивания
+        ArraySequence& operator=(const ArraySequence& otherSequence) {
+            if (this != &otherSequence) {
+                delete[] dataBuffer_;
+                dataBuffer_ = nullptr;
+                elementCount_ = 0;
+                capacity_ = 0;
+                copyElementsFrom(otherSequence);
             }
             return *this;
         }
-        ArraySequence& operator=(ArraySequence&& o) noexcept { //оператор копирующего присваивания, a = b;
-            if (this != &o) {
-                delete[] data_;
-                data_ = o.data_; size_ = o.size_; cap_ = o.cap_;
-                o.data_ = nullptr; o.size_ = 0; o.cap_ = 0;
+
+        //оператор move-присваивания
+        ArraySequence& operator=(ArraySequence&& otherSequence) noexcept {
+            if (this != &otherSequence) {
+                delete[] dataBuffer_;
+                dataBuffer_ = otherSequence.dataBuffer_;
+                elementCount_ = otherSequence.elementCount_;
+                capacity_ = otherSequence.capacity_;
+                otherSequence.dataBuffer_ = nullptr;
+                otherSequence.elementCount_ = 0;
+                otherSequence.capacity_ = 0;
             }
             return *this;
         }
-        ~ArraySequence() override { delete[] data_; }
 
-        T& Get(std::size_t i) override { return data_[i]; } //неконстантный Get
-        const T& Get(std::size_t i) const override { return data_[i]; } //константный Get
-        void Set(std::size_t i, const T& v) override { data_[i] = v; } //установить элемент
-        void Append(const T& v) override { //добавить элемент в конец
-            if (size_ == cap_) reserve(cap_ == 0 ? 4 : cap_ * 2);
-            data_[size_++] = v;
+        ~ArraySequence() override {
+            delete[] dataBuffer_;
         }
-        std::size_t Length() const override { return size_; } //количество элементов
 
-        void Reserve(std::size_t n) { reserve(n); } //зарезервировать память под n элементов
+        //неконстантный Get
+        ElementType& Get(std::size_t index) override {
+            return dataBuffer_[index];
+        }
 
-        T RemoveLast() { //удалить и вернуть последний элемент
-            if (size_ == 0) throw std::out_of_range("ArraySequence: empty");
-            return data_[--size_];
+        //константный Get
+        const ElementType& Get(std::size_t index) const override {
+            return dataBuffer_[index];
+        }
+
+        //установить элемент
+        void Set(std::size_t index, const ElementType& value) override {
+            dataBuffer_[index] = value;
+        }
+
+        //добавить элемент в конец
+        void Append(const ElementType& value) override {
+            if (elementCount_ == capacity_) {
+                std::size_t newCapacity = (capacity_ == 0) ? 4 : capacity_ * 2;
+                reallocateIfNeeded(newCapacity);
+            }
+            dataBuffer_[elementCount_++] = value;
+        }
+
+        //количество элементов
+        std::size_t Length() const override {
+            return elementCount_;
+        }
+
+        //зарезервировать память под requestedCapacity элементов
+        void Reserve(std::size_t requestedCapacity) {
+            reallocateIfNeeded(requestedCapacity);
+        }
+
+        //удалить и вернуть последний элемент
+        ElementType RemoveLast() {
+            if (elementCount_ == 0)
+                throw std::out_of_range("ArraySequence: empty");
+            return dataBuffer_[--elementCount_];
         }
 
     private:
-        void reserve(std::size_t n) { //расширяет массив до емкости n
-            if (n <= cap_) return;
-            T* d = new T[n];
-            for (std::size_t i = 0; i < size_; ++i) d[i] = std::move(data_[i]);
-            delete[] data_;
-            data_ = d; 
-            cap_ = n;
-        }
-        void copyFrom(const ArraySequence& o) { //глубокое копирование из o в *this
-            reserve(o.size_);
-            for (std::size_t i = 0; i < o.size_; ++i) data_[i] = o.data_[i];
-            size_ = o.size_;
+        //расширяет массив до емкости requestedCapacity
+        void reallocateIfNeeded(std::size_t requestedCapacity) {
+            if (requestedCapacity <= capacity_) return;
+
+            ElementType* newBuffer = new ElementType[requestedCapacity];
+
+            for (std::size_t elementIndex = 0;
+                elementIndex < elementCount_; ++elementIndex) {
+                newBuffer[elementIndex] = std::move(dataBuffer_[elementIndex]);
+            }
+
+            delete[] dataBuffer_;
+            dataBuffer_ = newBuffer;
+            capacity_ = requestedCapacity;
         }
 
-        T* data_ = nullptr; //указатель на буфер
-        std::size_t size_ = 0; //число живых элементов
-        std::size_t cap_ = 0; //емкость (размер выделенного буфера)
+        //глубокое копирование из otherSequence в *this
+        void copyElementsFrom(const ArraySequence& otherSequence) {
+            reallocateIfNeeded(otherSequence.elementCount_);
+
+            for (std::size_t elementIndex = 0;
+                elementIndex < otherSequence.elementCount_; ++elementIndex) {
+                dataBuffer_[elementIndex] =
+                    otherSequence.dataBuffer_[elementIndex];
+            }
+
+            elementCount_ = otherSequence.elementCount_;
+        }
+
+        ElementType* dataBuffer_ = nullptr; //указатель на буфер
+        std::size_t elementCount_ = 0;      //число живых элементов
+        std::size_t capacity_ = 0;          //емкость (размер выделенного буфера)
     };
 
 } // namespace lab2

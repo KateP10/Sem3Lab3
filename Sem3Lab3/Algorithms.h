@@ -1,337 +1,425 @@
 ﻿#pragma once
 
-#include "Graph.h" //IGraph, EdgeKey, DenseGraph, SparseGraph
+#include "Graph.h"
 #include "PriorityQueue.h"
-#include "Sequence.h" //ArraySequence, Maybe
+#include "Sequence.h"
 
-#include <algorithm> //std::sort и std::swap
-#include <limits> //td::numeric_limits<Weight>::max() — бесконечность
-#include <stdexcept> //std::invalid_argument, std::runtime_error
-#include <utility> //std::move
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+#include <utility>
 
 namespace lab3 {
 
     // ================= DSU =================
-    //DSU — система непересекающихся множеств
-    //parent_ — для каждой вершины хранит ее «родителя» в дереве. Корень множества — тот, у кого parent_[x] == x
-    //rank_ — ранг множества (приблизительная высота дерева). Используется для объединения по рангу — чтобы дерево не вырождалось
     class DSU {
-        lab2::ArraySequence<int> parent_, rank_;
+        lab2::ArraySequence<int> parentIndices_, ranks_;
     public:
-        //explicit — запрет неявного преобразования size_t -> DSU
-        explicit DSU(std::size_t n) {
-            for (std::size_t i = 0; i < n; ++i) {
-                //parent_[i] = i — вершина сама себе корень. Все множества изначально одиночные — каждая вершина в своем множестве
-                parent_.Append(static_cast<int>(i));
-                rank_.Append(0); //дерево из одного узла
+        explicit DSU(std::size_t elementCount) {
+            for (std::size_t elementIndex = 0;
+                elementIndex < elementCount; ++elementIndex) {
+                parentIndices_.Append(static_cast<int>(elementIndex));
+                ranks_.Append(0);
             }
         }
-        int find(int x) { //найти корень множества, содержащего x
-            while (parent_.Get(x) != x) {
-                parent_.Get(x) = parent_.Get(parent_.Get(x)); //прыгаем через одного, то есть идем не к родителю, а к дедушке
-                x = parent_.Get(x);
+
+        int findRoot(int element) {
+            while (parentIndices_.Get(element) != element) {
+                parentIndices_.Set(
+                    element,
+                    parentIndices_.Get(parentIndices_.Get(element)));
+                element = parentIndices_.Get(element);
             }
-            return x;
+            return element;
         }
-        bool unite(int a, int b) { //объединить два множества
-            a = find(a); b = find(b); //найти корни обоих множеств
-            if (a == b) return false;
-            if (rank_.Get(a) < rank_.Get(b)) std::swap(a, b); //хотим, чтобы a был корнем большего (или равного) множества, а b — меньшего
-            parent_.Get(b) = a; //прикрепляем корень b к корню a
-            if (rank_.Get(a) == rank_.Get(b)) rank_.Get(a)++;
+
+        bool uniteSets(int firstElement, int secondElement) {
+            firstElement = findRoot(firstElement);
+            secondElement = findRoot(secondElement);
+            if (firstElement == secondElement) return false;
+
+            if (ranks_.Get(firstElement) < ranks_.Get(secondElement))
+                std::swap(firstElement, secondElement);
+
+            parentIndices_.Set(secondElement, firstElement);
+
+            if (ranks_.Get(firstElement) == ranks_.Get(secondElement))
+                ranks_.Set(firstElement, ranks_.Get(firstElement) + 1);
+
             return true;
         }
     };
 
-    // ================= кратчайшие маршруты =================
+    // ================= ShortestPaths =================
+    //previousVertices[v]:
+    //  hasValue == true  -> предыдущая вершина в кратчайшем пути есть (storedValue — её id)
+    //  hasValue == false -> предыдущей нет (источник или недостижимая вершина)
     template<typename Weight>
     struct ShortestPaths {
-        lab2::ArraySequence<Weight> dist; //кратчайшее расстояние от источника до v
-        lab2::ArraySequence<std::size_t> prev; //вершина, из которой пришли в v в кратчайшем пути
-        lab2::ArraySequence<bool> hasPrev; //был ли обновлён prev[v]. Нужно, потому что prev[v] = 0 может означать и «пришли из 0», и «не обновляли»
-        bool hasNegativeCycle = false; //true, если обнаружен отрицательный цикл
+        lab2::ArraySequence<Weight>                   distances;
+        lab2::ArraySequence<lab2::Maybe<std::size_t>> previousVertices;
+        bool                                          hasNegativeCycle = false;
     };
 
-    namespace detail { //вспомогательные функции
+    namespace detail {
 
         template<typename Data, typename Weight>
-        std::size_t maxVertexId(const IGraph<Data, Weight>& g) { //найти максимальный id среди всех вершин графа
-            std::size_t maxId = 0;
-            bool any = false; //флаг «есть ли хоть одна вершина»
-            g.forEachVertex([&](std::size_t id) {
-                if (!any || id > maxId) { maxId = id; any = true; }
+        std::size_t findMaximumVertexId(const IGraph<Data, Weight>& graph) {
+            std::size_t maximumId = 0;
+            bool hasAnyVertex = false;
+            graph.forEachVertex([&](std::size_t vertexId) {
+                if (!hasAnyVertex || vertexId > maximumId) {
+                    maximumId = vertexId;
+                    hasAnyVertex = true;
+                }
                 });
-            return any ? maxId : 0;
+            return hasAnyVertex ? maximumId : 0;
         }
 
         template<typename Weight>
-        Weight infWeight() { //вернуть «бесконечность» для данного типа Weight (в алгоритмах мы инициализируем dist значением INF — «неизвестное расстояние»)
+        Weight infinityForWeight() {
             return std::numeric_limits<Weight>::max();
         }
 
     } // namespace detail
 
-    // ================= Дейкстра =================
+    // ================= Dijkstra =================
     template<typename Data, typename Weight>
-    ShortestPaths<Weight> dijkstra(const IGraph<Data, Weight>& g, std::size_t source) {
-        if (!g.hasVertex(source)) //проверка источника
+    ShortestPaths<Weight> dijkstraShortestPaths(
+        const IGraph<Data, Weight>& graph,
+        std::size_t sourceVertex) {
+
+        if (!graph.hasVertex(sourceVertex))
             throw std::invalid_argument("Dijkstra: source missing");
 
-        std::size_t S = detail::maxVertexId(g) + 1; //размер массивов (максимальный id + 1)
-        Weight INF = detail::infWeight<Weight>(); //«бесконечность» для типа Weight
+        std::size_t arraySize = detail::findMaximumVertexId(graph) + 1;
+        Weight infinity = detail::infinityForWeight<Weight>();
 
-        ShortestPaths<Weight> res;
-        for (std::size_t i = 0; i < S; ++i) {
-            res.dist.Append(INF); //массив расстояний, инициализирован INF
-            res.prev.Append(0); //массив предков, инициализирован 0
-            res.hasPrev.Append(false); //массив флагов, инициализирован false
+        ShortestPaths<Weight> result;
+        for (std::size_t vertexIndex = 0;
+            vertexIndex < arraySize; ++vertexIndex) {
+            result.distances.Append(infinity);
+            result.previousVertices.Append(lab2::Maybe<std::size_t>{});
         }
-        res.dist.Set(source, Weight{}); //расстояние до источника = 0
+        result.distances.Set(sourceVertex, Weight{});
 
-        lab2::PriorityQueue<std::size_t, Weight> pq; //хранит id вершины и ее текущее расстояние
-        pq.Enqueue(source, Weight{}); //кладем источник с приоритетом 0
+        lab2::PriorityQueue<std::size_t, Weight> priorityQueue;
+        priorityQueue.Enqueue(sourceVertex, Weight{});
 
-        while (!pq.Empty()) { //пустая очередь = все достижимые вершины обработаны
-            std::size_t u = pq.Dequeue(); //извлечь вершину с минимальным расстоянием
-            g.forEachNeighbor(u, [&](std::size_t v, const Weight& w) {
-                Weight du = res.dist.Get(u); //текущее расстояние до u
-                if (du == INF) return;
-                Weight nd = du + w; //новое расстояние через u: dist[u] + weight(u, v)
-                if (nd < res.dist.Get(v)) { //если новое расстояние меньше текущего — нужно обновить
-                    res.dist.Set(v, nd); //обновить расстояние
-                    res.prev.Set(v, u); //запомнить, что пришли из u
-                    res.hasPrev.Set(v, true); //флаг
-                    pq.Enqueue(v, nd); //добавить v в очередь с новым приоритетом
-                }
+        while (!priorityQueue.Empty()) {
+            std::size_t currentVertex = priorityQueue.Dequeue();
+
+            graph.forEachNeighbor(currentVertex,
+                [&](std::size_t neighborVertex, const Weight& edgeWeight) {
+
+                    Weight distanceToCurrent = result.distances.Get(currentVertex);
+                    if (distanceToCurrent == infinity) return;
+
+                    Weight newDistance = distanceToCurrent + edgeWeight;
+
+                    if (newDistance < result.distances.Get(neighborVertex)) {
+                        result.distances.Set(neighborVertex, newDistance);
+                        result.previousVertices.Set(
+                            neighborVertex,
+                            lab2::Maybe<std::size_t>{ true, currentVertex });
+                        priorityQueue.Enqueue(neighborVertex, newDistance);
+                    }
                 });
         }
-        return res;
+        return result;
     }
 
-    // ================= Беллман-Форд =================
+    // ================= Bellman-Ford =================
     template<typename Data, typename Weight>
-    ShortestPaths<Weight> bellmanFord(const IGraph<Data, Weight>& g, std::size_t source) {
-        //проверка источника и инициализация
-        if (!g.hasVertex(source))
+    ShortestPaths<Weight> bellmanFordShortestPaths(
+        const IGraph<Data, Weight>& graph,
+        std::size_t sourceVertex) {
+
+        if (!graph.hasVertex(sourceVertex))
             throw std::invalid_argument("BellmanFord: source missing");
 
-        std::size_t S = detail::maxVertexId(g) + 1;
-        Weight INF = detail::infWeight<Weight>();
+        std::size_t arraySize = detail::findMaximumVertexId(graph) + 1;
+        Weight infinity = detail::infinityForWeight<Weight>();
 
-        ShortestPaths<Weight> res;
-        for (std::size_t i = 0; i < S; ++i) {
-            res.dist.Append(INF);
-            res.prev.Append(0);
-            res.hasPrev.Append(false);
+        ShortestPaths<Weight> result;
+        for (std::size_t vertexIndex = 0;
+            vertexIndex < arraySize; ++vertexIndex) {
+            result.distances.Append(infinity);
+            result.previousVertices.Append(lab2::Maybe<std::size_t>{});
         }
-        res.dist.Set(source, Weight{});
-        //идея: собрать все ребра в плоский массив. Для неориентированного графа — оба направления для каждого ребра
-        struct E { std::size_t u, v; Weight w; };
-        lab2::ArraySequence<E> edges;
-        g.forEachEdge([&](std::size_t u, std::size_t v, const Weight& w) {
-            edges.Append({ u, v, w });
-            if (!g.isDirected()) edges.Append({ v, u, w });
+        result.distances.Set(sourceVertex, Weight{});
+
+        struct Edge {
+            std::size_t fromVertex;
+            std::size_t toVertex;
+            Weight weight;
+        };
+        lab2::ArraySequence<Edge> edgeList;
+        graph.forEachEdge([&](std::size_t fromVertex, std::size_t toVertex,
+            const Weight& weight) {
+                edgeList.Append({ fromVertex, toVertex, weight });
+                if (!graph.isDirected())
+                    edgeList.Append({ toVertex, fromVertex, weight });
             });
 
-        std::size_t V = g.vertexCount();
-        //кратчайший путь в графе без отрицательных циклов простой (не содержит повторяющихся вершин), значит, не более V − 1 ребер
-        for (std::size_t it = 0; it + 1 < V; ++it) {
-            bool changed = false; //флаг «было ли хоть одно обновление на этом проходе»
-            for (std::size_t i = 0; i < edges.Length(); ++i) {
-                const E& e = edges.Get(i);
-                Weight du = res.dist.Get(e.u); //расстояние до u
-                if (du == INF) continue;
-                Weight nd = du + e.w; //новое расстояние через u
-                if (nd < res.dist.Get(e.v)) { //если меньше текущего — обновить
-                    res.dist.Set(e.v, nd); //обновить dist[v]
-                    res.prev.Set(e.v, e.u); //запомнить предка
-                    res.hasPrev.Set(e.v, true); //флаг
-                    changed = true;
+        std::size_t vertexCount = graph.vertexCount();
+
+        for (std::size_t iteration = 0;
+            iteration + 1 < vertexCount; ++iteration) {
+            bool wasChanged = false;
+
+            for (std::size_t edgeIndex = 0;
+                edgeIndex < edgeList.Length(); ++edgeIndex) {
+                const Edge& edge = edgeList.Get(edgeIndex);
+                Weight distanceToFrom = result.distances.Get(edge.fromVertex);
+                if (distanceToFrom == infinity) continue;
+
+                Weight newDistance = distanceToFrom + edge.weight;
+                if (newDistance < result.distances.Get(edge.toVertex)) {
+                    result.distances.Set(edge.toVertex, newDistance);
+                    result.previousVertices.Set(
+                        edge.toVertex,
+                        lab2::Maybe<std::size_t>{ true, edge.fromVertex });
+                    wasChanged = true;
                 }
             }
-            if (!changed) break; //досрочный выход. Если на всем проходе ничего не обновилось — значит, все расстояния окончательные, дальше проходить не нужно
+            if (!wasChanged) break;
         }
-        //проверка на отрицательный цикл
-        //еще один проход по рёбрам — после V − 1 основных. Если на нем что-то обновляется — значит, есть отрицательный цикл
-        for (std::size_t i = 0; i < edges.Length(); ++i) {
-            const E& e = edges.Get(i);
-            Weight du = res.dist.Get(e.u);
-            if (du == INF) continue;
-            if (du + e.w < res.dist.Get(e.v)) {
-                res.hasNegativeCycle = true;
+
+        for (std::size_t edgeIndex = 0;
+            edgeIndex < edgeList.Length(); ++edgeIndex) {
+            const Edge& edge = edgeList.Get(edgeIndex);
+            Weight distanceToFrom = result.distances.Get(edge.fromVertex);
+            if (distanceToFrom == infinity) continue;
+
+            if (distanceToFrom + edge.weight <
+                result.distances.Get(edge.toVertex)) {
+                result.hasNegativeCycle = true;
                 break;
             }
         }
-        return res;
+        return result;
     }
 
-    // ================= Прима и Крускала =================
+    // ================= MSTResult =================
     template<typename Weight>
     struct MSTResult {
-        lab2::ArraySequence<EdgeKey> edges; //список ребер остова
-        Weight totalCost{}; //суммарная стоимость
-        bool exists = true; //существует ли остов
+        lab2::ArraySequence<EdgeKey> treeEdges;
+        Weight totalCost{};
+        bool exists = true;
     };
 
-    // ================= Прим =================
+    // ================= Prim =================
     template<typename Data, typename Weight>
-    MSTResult<Weight> prim(const IGraph<Data, Weight>& g) {
-        if (g.isDirected()) //проверка направленности (Прим работает только на неориентированных графах)
+    MSTResult<Weight> primMinimumSpanningTree(
+        const IGraph<Data, Weight>& graph) {
+
+        if (graph.isDirected())
             throw std::invalid_argument("Prim: needs undirected graph");
 
-        MSTResult<Weight> res;
-        if (g.vertexCount() == 0) return res; //обработка пустого графа
-        //выбор стартовой вершины
-        std::size_t start = 0;
-        bool found = false;
-        g.forEachVertex([&](std::size_t id) {
-            if (!found) { start = id; found = true; } //берем первую
+        MSTResult<Weight> result;
+        if (graph.vertexCount() == 0) return result;
+
+        std::size_t startVertex = 0;
+        bool startFound = false;
+        graph.forEachVertex([&](std::size_t vertexId) {
+            if (!startFound) { startVertex = vertexId; startFound = true; }
             });
-        if (!found) return res;
-        //инициализация массивов
-        std::size_t S = detail::maxVertexId(g) + 1;
-        Weight INF = detail::infWeight<Weight>();
+        if (!startFound) return result;
 
-        lab2::ArraySequence<Weight> key; //key[v] — вес лучшего известного ребра, соединяющего v с уже построенным деревом
-        lab2::ArraySequence<std::size_t> parent; //parent[v] — через какую вершину это ребро
-        lab2::ArraySequence<bool> inMST; //inMST[v] — включена ли v в дерево
-        for (std::size_t i = 0; i < S; ++i) {
-            key.Append(INF);
-            parent.Append(0);
-            inMST.Append(false);
+        std::size_t arraySize = detail::findMaximumVertexId(graph) + 1;
+        Weight infinity = detail::infinityForWeight<Weight>();
+
+        lab2::ArraySequence<Weight>      bestEdgeWeight;
+        lab2::ArraySequence<std::size_t> parentVertex;
+        lab2::ArraySequence<bool>        isInTree;
+
+        for (std::size_t vertexIndex = 0;
+            vertexIndex < arraySize; ++vertexIndex) {
+            bestEdgeWeight.Append(infinity);
+            parentVertex.Append(0);
+            isInTree.Append(false);
         }
-        key.Set(start, Weight{}); //стартовая вершина уже в дереве с весом 0
+        bestEdgeWeight.Set(startVertex, Weight{});
 
-        lab2::PriorityQueue<std::size_t, Weight> pq; //очередь вершин по ключу (весу ребра в дерево)
-        pq.Enqueue(start, Weight{});
+        lab2::PriorityQueue<std::size_t, Weight> priorityQueue;
+        priorityQueue.Enqueue(startVertex, Weight{});
 
-        while (!pq.Empty()) {
-            std::size_t u = pq.Dequeue(); //извлечь вершину с минимальным ключом. Это вершина, которая ближе всех к дереву
-            if (inMST.Get(u)) continue; //защита от повторного извлечения
-            inMST.Set(u, true); //включаем u в дерево
+        while (!priorityQueue.Empty()) {
+            std::size_t currentVertex = priorityQueue.Dequeue();
+            if (isInTree.Get(currentVertex)) continue;
+            isInTree.Set(currentVertex, true);
 
-            g.forEachNeighbor(u, [&](std::size_t v, const Weight& w) { //если v еще не в дереве и вес ребра (u, v) меньше текущего ключа v — обновляем
-                if (!inMST.Get(v) && w < key.Get(v)) {
-                    key.Set(v, w); //новое лучшее ребро для v
-                    parent.Set(v, u);
-                    pq.Enqueue(v, w); //добавить v в очередь с новым приоритетом
-                }
+            graph.forEachNeighbor(currentVertex,
+                [&](std::size_t neighborVertex, const Weight& edgeWeight) {
+                    if (!isInTree.Get(neighborVertex) &&
+                        edgeWeight < bestEdgeWeight.Get(neighborVertex)) {
+                        bestEdgeWeight.Set(neighborVertex, edgeWeight);
+                        parentVertex.Set(neighborVertex, currentVertex);
+                        priorityQueue.Enqueue(neighborVertex, edgeWeight);
+                    }
                 });
         }
-        //проверка связности
-        bool allVisited = true;
-        g.forEachVertex([&](std::size_t v) {
-            if (!inMST.Get(v)) allVisited = false;
+
+        bool allVerticesVisited = true;
+        graph.forEachVertex([&](std::size_t vertexId) {
+            if (!isInTree.Get(vertexId)) allVerticesVisited = false;
             });
-        if (!allVisited) { res.exists = false; return res; }
-        //сборка результата
-        g.forEachVertex([&](std::size_t v) {
-            if (v == start) return;
-            std::size_t p = parent.Get(v); //через какую вершину пришли в v
-            res.edges.Append({ p, v }); //добавляем ребро (p, v) в результат
-            res.totalCost = res.totalCost + key.Get(v); //суммируем стоимость
+        if (!allVerticesVisited) {
+            result.exists = false;
+            return result;
+        }
+
+        graph.forEachVertex([&](std::size_t vertexId) {
+            if (vertexId == startVertex) return;
+            std::size_t parentOfVertex = parentVertex.Get(vertexId);
+            result.treeEdges.Append(EdgeKey{ parentOfVertex, vertexId });
+            result.totalCost = result.totalCost + bestEdgeWeight.Get(vertexId);
             });
-        return res;
+        return result;
     }
 
-    // ================= Крускал =================
+    // ================= Kruskal =================
     template<typename Data, typename Weight>
-    MSTResult<Weight> kruskal(const IGraph<Data, Weight>& g) {
-        if (g.isDirected()) throw std::invalid_argument("Kruskal: needs undirected graph"); //Крускал — только для неориентированных
-        //сбор ребер
-        MSTResult<Weight> res;
+    MSTResult<Weight> kruskalMinimumSpanningTree(
+        const IGraph<Data, Weight>& graph) {
 
-        struct E { Weight w; EdgeKey key; }; //структура для ребра: вес + ключ (откуда, куда)
-        std::size_t Ecount = 0; //счетчик ребер
-        g.forEachEdge([&Ecount](std::size_t, std::size_t, const Weight&) { ++Ecount; }); //считаем число ребер
-        E* arr = new E[Ecount];
-        std::size_t idx = 0;
-        g.forEachEdge([&](std::size_t u, std::size_t v, const Weight& w) { //заполняем массив
-            arr[idx++] = { w, { u, v } };
+        if (graph.isDirected())
+            throw std::invalid_argument("Kruskal: needs undirected graph");
+
+        MSTResult<Weight> result;
+
+        struct Edge {
+            Weight weight;
+            EdgeKey key;
+        };
+
+        std::size_t edgeCount = 0;
+        graph.forEachEdge([&edgeCount](std::size_t, std::size_t, const Weight&) {
+            ++edgeCount;
             });
-        std::sort(arr, arr + Ecount, [](const E& a, const E& b) { return a.w < b.w; }); //сортируем ребра по весу (по возрастанию)
 
-        DSU dsu(g.vertexCount()); //создаем DSU на число вершин. У каждой вершины — свое множество
-        res.totalCost = Weight{}; //обнуляем стоимость
+        Edge* sortedEdges = new Edge[edgeCount];
+        std::size_t edgeIndex = 0;
+        graph.forEachEdge([&](std::size_t fromVertex, std::size_t toVertex,
+            const Weight& weight) {
+                sortedEdges[edgeIndex++] =
+                    Edge{ weight, EdgeKey{ fromVertex, toVertex } };
+            });
 
-        for (std::size_t i = 0; i < Ecount; ++i) {
-            if (dsu.unite(static_cast<int>(arr[i].key.from),  static_cast<int>(arr[i].key.to))) { //пытаемся объединить множества концов ребра
-                res.edges.Append(arr[i].key); //добавляем ребро в остов
-                res.totalCost = res.totalCost + arr[i].w; //суммируем стоимость
+        std::sort(sortedEdges, sortedEdges + edgeCount,
+            [](const Edge& firstEdge, const Edge& secondEdge) {
+                return firstEdge.weight < secondEdge.weight;
+            });
+
+        DSU disjointSetUnion(graph.vertexCount());
+        result.totalCost = Weight{};
+
+        for (std::size_t currentEdgeIndex = 0;
+            currentEdgeIndex < edgeCount; ++currentEdgeIndex) {
+
+            const EdgeKey& currentEdge = sortedEdges[currentEdgeIndex].key;
+
+            if (disjointSetUnion.uniteSets(
+                static_cast<int>(currentEdge.fromVertexId),
+                static_cast<int>(currentEdge.toVertexId))) {
+                result.treeEdges.Append(currentEdge);
+                result.totalCost =
+                    result.totalCost + sortedEdges[currentEdgeIndex].weight;
             }
         }
-        delete[] arr;
-        //проверка связности
-        //условие «остов существует»: в остове V − 1 ребер (дерево на V вершинах). Если получилось меньше — граф несвязный
-        if (res.edges.Length() + 1 != g.vertexCount() && g.vertexCount() > 0)
-            res.exists = false;
-        return res;
+        delete[] sortedEdges;
+
+        if (result.treeEdges.Length() + 1 != graph.vertexCount() &&
+            graph.vertexCount() > 0)
+            result.exists = false;
+        return result;
     }
 
-    // ================= компоненты связности =================
-    //возвращает ArraySequence компонент, каждая компонента — ArraySequence<size_t>
+    // ================= Connected components =================
     template<typename Data, typename Weight>
     lab2::ArraySequence<lab2::ArraySequence<std::size_t>>
-        connectedComponents(const IGraph<Data, Weight>& g) {
-        if (g.isDirected()) throw std::invalid_argument("Components: needs undirected graph"); //компоненты — для неориентированных
+        findConnectedComponents(const IGraph<Data, Weight>& graph) {
 
-        lab2::ArraySequence<lab2::ArraySequence<std::size_t>> result; //пустой список компонент
-        std::size_t S = detail::maxVertexId(g) + 1; //размер массива visited
-        lab2::ArraySequence<bool> visited; //флаги «посещена ли вершина»
-        for (std::size_t i = 0; i < S; ++i) visited.Append(false);
+        if (graph.isDirected())
+            throw std::invalid_argument("Components: needs undirected graph");
 
-        g.forEachVertex([&](std::size_t start) { //обходим все вершины. Для каждой не посещенной start
-            if (visited.Get(start)) return; //если уже посещена — пропустить (она уже в какой-то компоненте)
-            lab2::ArraySequence<std::size_t> comp; //новая компонента
-            lab2::ArraySequence<std::size_t> queue; //BFS-очередь
-            queue.Append(start);
-            visited.Set(start, true);
-            for (std::size_t qh = 0; qh < queue.Length(); ++qh) { //qh — индекс «головы» очереди
-                std::size_t u = queue.Get(qh);
-                comp.Append(u);
-                g.forEachNeighbor(u, [&](std::size_t v, const Weight&) {
-                    if (!visited.Get(v)) {
-                        visited.Set(v, true);
-                        queue.Append(v); //добавляем в очередь для дальнейшего обхода
-                    }
+        lab2::ArraySequence<lab2::ArraySequence<std::size_t>> components;
+        std::size_t arraySize = detail::findMaximumVertexId(graph) + 1;
+
+        lab2::ArraySequence<bool> isVisited;
+        for (std::size_t vertexIndex = 0;
+            vertexIndex < arraySize; ++vertexIndex)
+            isVisited.Append(false);
+
+        graph.forEachVertex([&](std::size_t startVertex) {
+            if (isVisited.Get(startVertex)) return;
+
+            lab2::ArraySequence<std::size_t> component;
+            lab2::ArraySequence<std::size_t> bfsQueue;
+            bfsQueue.Append(startVertex);
+            isVisited.Set(startVertex, true);
+
+            for (std::size_t queueHead = 0;
+                queueHead < bfsQueue.Length(); ++queueHead) {
+                std::size_t currentVertex = bfsQueue.Get(queueHead);
+                component.Append(currentVertex);
+
+                graph.forEachNeighbor(currentVertex,
+                    [&](std::size_t neighborVertex, const Weight&) {
+                        if (!isVisited.Get(neighborVertex)) {
+                            isVisited.Set(neighborVertex, true);
+                            bfsQueue.Append(neighborVertex);
+                        }
                     });
             }
-            result.Append(std::move(comp)); //добавляем компоненту в результат
+            components.Append(std::move(component));
             });
-        return result; //обходим все вершины, достижимые из start. Все они — одна компонента
+        return components;
     }
 
-    // =================топологически упорядочить DAG =================
+    // ================= Topological sort =================
     template<typename Data, typename Weight>
     lab2::ArraySequence<std::size_t>
-        topologicalSort(const IGraph<Data, Weight>& g) {
-        if (!g.isDirected()) throw std::invalid_argument("TopoSort: needs directed graph"); //только для направленных
-        //входящая степень вершины v — число ребер, входящих в v
-        //подсчет входящих степеней
-        std::size_t S = detail::maxVertexId(g) + 1;
-        lab2::ArraySequence<int> indeg;
-        for (std::size_t i = 0; i < S; ++i) indeg.Append(0);
-        g.forEachEdge([&](std::size_t, std::size_t v, const Weight&) {
-            indeg.Get(v)++;
-            });
-        //вершины с нулевой входящей степенью не имеют предков. Их можно сразу поставить в начало порядка
-        lab2::ArraySequence<std::size_t> queue;
-        g.forEachVertex([&](std::size_t id) {
-            if (indeg.Get(id) == 0) queue.Append(id);
+        topologicalSortDAG(const IGraph<Data, Weight>& graph) {
+
+        if (!graph.isDirected())
+            throw std::invalid_argument("TopoSort: needs directed graph");
+
+        std::size_t arraySize = detail::findMaximumVertexId(graph) + 1;
+        lab2::ArraySequence<int> incomingDegree;
+        for (std::size_t vertexIndex = 0;
+            vertexIndex < arraySize; ++vertexIndex)
+            incomingDegree.Append(0);
+
+        graph.forEachEdge([&](std::size_t, std::size_t toVertex, const Weight&) {
+            incomingDegree.Set(toVertex, incomingDegree.Get(toVertex) + 1);
             });
 
-        lab2::ArraySequence<std::size_t> result;
-        for (std::size_t qh = 0; qh < queue.Length(); ++qh) { //BFS-очередь. qh — голова
-            std::size_t u = queue.Get(qh);
-            result.Append(u);
-            g.forEachNeighbor(u, [&](std::size_t v, const Weight&) {
-                --indeg.Get(v); //уменьшаем входящую степень v. Мы убрали предка u — теперь у v меньше зависимостей
-                if (indeg.Get(v) == 0) queue.Append(v); //если все предки обработаны (степень стала 0) — v готова к обработке. Кладем в очередь
+        lab2::ArraySequence<std::size_t> zeroInDegreeQueue;
+        graph.forEachVertex([&](std::size_t vertexId) {
+            if (incomingDegree.Get(vertexId) == 0)
+                zeroInDegreeQueue.Append(vertexId);
+            });
+
+        lab2::ArraySequence<std::size_t> sortedOrder;
+        for (std::size_t queueHead = 0;
+            queueHead < zeroInDegreeQueue.Length(); ++queueHead) {
+            std::size_t currentVertex = zeroInDegreeQueue.Get(queueHead);
+            sortedOrder.Append(currentVertex);
+
+            graph.forEachNeighbor(currentVertex,
+                [&](std::size_t neighborVertex, const Weight&) {
+                    incomingDegree.Set(neighborVertex,
+                        incomingDegree.Get(neighborVertex) - 1);
+                    if (incomingDegree.Get(neighborVertex) == 0)
+                        zeroInDegreeQueue.Append(neighborVertex);
                 });
         }
-        //проверка на цикл
-        if (result.Length() != g.vertexCount()) throw std::runtime_error("TopoSort: cycle detected");
-        return result;
+
+        if (sortedOrder.Length() != graph.vertexCount())
+            throw std::runtime_error("TopoSort: cycle detected");
+        return sortedOrder;
     }
 
 } // namespace lab3

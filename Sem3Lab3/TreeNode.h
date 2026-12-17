@@ -2,28 +2,38 @@
 
 namespace lab1 {
 
-    template<typename T>
+    template<typename NodeData>
     struct TreeNode {
-        T data{}; //даннык
-        TreeNode* left = nullptr; //левый ребенок
-        TreeNode* right = nullptr; //правый ребенок
+        NodeData nodeData{};            //данные
+        TreeNode* leftChild = nullptr;  //левый ребенок
+        TreeNode* rightChild = nullptr; //правый ребенок
 
         TreeNode() = default;
-        explicit TreeNode(const T& d) : data(d) {}
-        TreeNode(const T& d, TreeNode* l, TreeNode* r) : data(d), left(l), right(r) {
+
+        explicit TreeNode(const NodeData& nodeDataValue)
+            : nodeData(nodeDataValue) {
         }
 
-        //рекурсивно удаляет детей. Сам узел НЕ удаляется — это делает вызывающий код через delete root_
-        void destroy() {
-            if (left) { 
-                left->destroy(); 
-                delete left;  
-                left = nullptr;
+        TreeNode(const NodeData& nodeDataValue,
+            TreeNode* leftChildNode,
+            TreeNode* rightChildNode)
+            : nodeData(nodeDataValue),
+            leftChild(leftChildNode),
+            rightChild(rightChildNode) {
+        }
+
+        //рекурсивно удаляет детей. Сам узел НЕ удаляется —
+        //это делает вызывающий код через delete root_
+        void destroyChildren() {
+            if (leftChild) {
+                leftChild->destroyChildren();
+                delete leftChild;
+                leftChild = nullptr;
             }
-            if (right) { 
-                right->destroy();
-                delete right;
-                right = nullptr;
+            if (rightChild) {
+                rightChild->destroyChildren();
+                delete rightChild;
+                rightChild = nullptr;
             }
         }
     };

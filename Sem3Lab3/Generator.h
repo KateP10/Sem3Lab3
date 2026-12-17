@@ -2,81 +2,109 @@
 
 #include "Graph.h"
 
-#include <random> //std::mt19937, std::uniform_real_distribution, std::uniform_int_distribution
+#include <random>    //std::mt19937, std::uniform_real_distribution, std::uniform_int_distribution
 #include <stdexcept> //std::invalid_argument
 
 namespace lab3 {
 
-    //случайный граф: вероятность ребра p, вес 1...maxWeight
-    //GraphT — это класс-шаблон с двумя параметрами типа
-    template<template<typename, typename> class GraphT, typename Data, typename Weight>
-    //std::size_t n — число вершин, double edgeProb — вероятность ребра, от 0 до 1, Weight maxWeight — максимальный вес ребра
-    //bool directed — направленный ли граф, unsigned seed — seed для RNG
-    GraphT<Data, Weight>* generateRandom(std::size_t n, double edgeProb, Weight maxWeight,bool directed, unsigned seed) {
-        if (edgeProb < 0.0 || edgeProb > 1.0) //некорректная вероятность
-            throw std::invalid_argument("Generator: edgeProb out of [0,1]");
-        //создание графа
-        auto* g = new GraphT<Data, Weight>(directed);
-        for (std::size_t i = 0; i < n; ++i) g->addVertex(static_cast<Data>(i)); //static_cast<Data>(i) — приводим size_t к типу Data
+    //случайный граф: вероятность ребра edgeProbability, вес 1...maximumWeight
+    //GraphType — это класс-шаблон с двумя параметрами типа
+    template<template<typename, typename> class GraphType, typename VertexData, typename EdgeWeight>
+    //vertexCount — число вершин, edgeProbability — вероятность ребра, от 0 до 1, maximumWeight — максимальный вес ребра
+    //isDirected — направленный ли граф, randomSeed — seed для RNG
+    GraphType<VertexData, EdgeWeight>* generateRandomGraph(
+        std::size_t vertexCount,
+        double edgeProbability,
+        EdgeWeight maximumWeight,
+        bool isDirected,
+        unsigned randomSeed) {
 
-        std::mt19937 rng(seed); //mt19937 — Mersenne Twister, стандартный PRNG
+        if (edgeProbability < 0.0 || edgeProbability > 1.0) //некорректная вероятность
+            throw std::invalid_argument("Generator: edgeProb out of [0,1]");
+
+        //создание графа
+        auto* graph = new GraphType<VertexData, EdgeWeight>(isDirected);
+        for (std::size_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex)
+            graph->addVertex(static_cast<VertexData>(vertexIndex)); //static_cast<VertexData>(vertexIndex) — приводим size_t к типу VertexData
+
+        std::mt19937 randomGenerator(randomSeed); //mt19937 — Mersenne Twister, стандартный PRNG
         //распределение, возвращающее число из [0, 1). Используем для решения: добавлять ребро или нет
-        std::uniform_real_distribution<double> prob(0.0, 1.0);
-        std::uniform_int_distribution<int> wdist(1, static_cast<int>(maxWeight)); //распределение целых от 1 до maxWeight включительно
+        std::uniform_real_distribution<double> probabilityDistribution(0.0, 1.0);
+        //распределение целых от 1 до maximumWeight включительно
+        std::uniform_int_distribution<int> weightDistribution(1, static_cast<int>(maximumWeight));
+
         //генерация ребер
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) {
-                if (i == j) continue; //петли
-                if (!directed && i > j) continue; //неориентированный
-                if (prob(rng) < edgeProb)
-                    g->addEdge(i, j, static_cast<Weight>(wdist(rng)));
+        for (std::size_t fromVertexIndex = 0; fromVertexIndex < vertexCount; ++fromVertexIndex) {
+            for (std::size_t toVertexIndex = 0; toVertexIndex < vertexCount; ++toVertexIndex) {
+                if (fromVertexIndex == toVertexIndex) continue; //петли
+                if (!isDirected && fromVertexIndex > toVertexIndex) continue; //неориентированный
+                if (probabilityDistribution(randomGenerator) < edgeProbability)
+                    graph->addEdge(fromVertexIndex, toVertexIndex,
+                        static_cast<EdgeWeight>(weightDistribution(randomGenerator)));
             }
         }
-        return g;
+        return graph;
     }
 
     //связный неориентированный граф (дерево + доп.ребра)
-    template<template<typename, typename> class GraphT, typename Data, typename Weight>
-    GraphT<Data, Weight>* generateConnected(std::size_t n, unsigned seed) {
-        auto* g = new GraphT<Data, Weight>(false);
-        for (std::size_t i = 0; i < n; ++i) g->addVertex(static_cast<Data>(i));
+    template<template<typename, typename> class GraphType, typename VertexData, typename EdgeWeight>
+    GraphType<VertexData, EdgeWeight>* generateConnectedGraph(
+        std::size_t vertexCount,
+        unsigned randomSeed) {
 
-        std::mt19937 rng(seed);
-        std::uniform_int_distribution<int> wdist(1, 100); // веса в [1, 100]
+        auto* graph = new GraphType<VertexData, EdgeWeight>(false);
+        for (std::size_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex)
+            graph->addVertex(static_cast<VertexData>(vertexIndex));
 
-        for (std::size_t i = 1; i < n; ++i) {
-            //для каждой вершины i выбирается одна вершина p из [0, i−1] (уже обработанных), и добавляется ребро p -> i
-            std::size_t p = static_cast<std::size_t>(rng()) % i;
-            g->addEdge(p, i, static_cast<Weight>(wdist(rng)));
+        std::mt19937 randomGenerator(randomSeed);
+        std::uniform_int_distribution<int> weightDistribution(1, 100); // веса в [1, 100]
+
+        for (std::size_t vertexIndex = 1; vertexIndex < vertexCount; ++vertexIndex) {
+            //для каждой вершины vertexIndex выбирается одна вершина parentVertexIndex из [0, vertexIndex−1] (уже обработанных), и добавляется ребро parentVertexIndex -> vertexIndex
+            std::size_t parentVertexIndex = static_cast<std::size_t>(randomGenerator()) % vertexIndex;
+            graph->addEdge(parentVertexIndex, vertexIndex,
+                static_cast<EdgeWeight>(weightDistribution(randomGenerator)));
         }
         //доп.ребра
-        std::size_t extra = n / 4; //примерно четверть доп.ребер
-        std::uniform_int_distribution<std::size_t> vdist(0, n - 1); //выбираем случайные вершины
-        for (std::size_t k = 0; k < extra; ++k) {
-            std::size_t u = vdist(rng), v = vdist(rng);
-            if (u != v) g->addEdge(u, v, static_cast<Weight>(wdist(rng)));
+        std::size_t extraEdgeCount = vertexCount / 4; //примерно четверть доп.ребер
+        //выбираем случайные вершины
+        std::uniform_int_distribution<std::size_t> vertexDistribution(0, vertexCount - 1);
+        for (std::size_t extraEdgeIndex = 0; extraEdgeIndex < extraEdgeCount; ++extraEdgeIndex) {
+            std::size_t firstVertexIndex = vertexDistribution(randomGenerator);
+            std::size_t secondVertexIndex = vertexDistribution(randomGenerator);
+            if (firstVertexIndex != secondVertexIndex)
+                graph->addEdge(firstVertexIndex, secondVertexIndex,
+                    static_cast<EdgeWeight>(weightDistribution(randomGenerator)));
         }
-        return g;
+        return graph;
     }
 
-    //DAG с ребрами только «вперёд» (i -> j при j > i)
-    template<template<typename, typename> class GraphT, typename Data, typename Weight>
-    GraphT<Data, Weight>* generateDAG(std::size_t n, unsigned seed) {
-        auto* g = new GraphT<Data, Weight>(true); //по определению направленный
-        for (std::size_t i = 0; i < n; ++i) g->addVertex(static_cast<Data>(i));
+    //DAG с ребрами только «вперёд» (fromVertexIndex -> toVertexIndex при toVertexIndex > fromVertexIndex)
+    template<template<typename, typename> class GraphType, typename VertexData, typename EdgeWeight>
+    GraphType<VertexData, EdgeWeight>* generateDirectedAcyclicGraph(
+        std::size_t vertexCount,
+        unsigned randomSeed) {
 
-        std::mt19937 rng(seed);
-        std::uniform_real_distribution<double> prob(0.0, 1.0); //для решения «добавлять ребро или нет»
-        std::uniform_int_distribution<int> wdist(1, 100); //вес
+        auto* graph = new GraphType<VertexData, EdgeWeight>(true); //по определению направленный
+        for (std::size_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex)
+            graph->addVertex(static_cast<VertexData>(vertexIndex));
+
+        std::mt19937 randomGenerator(randomSeed);
+        //для решения «добавлять ребро или нет»
+        std::uniform_real_distribution<double> probabilityDistribution(0.0, 1.0);
+        std::uniform_int_distribution<int> weightDistribution(1, 100); //вес
+
         //генерация ребер
-        //внутренний цикл идёт от j = i + 1, а не от 0, значит, рассматриваются только ребра вида i -> j с j > i
-        for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = i + 1; j < n; ++j) {
-                if (prob(rng) < 0.3)
-                    g->addEdge(i, j, static_cast<Weight>(wdist(rng)));
+        //внутренний цикл идёт от toVertexIndex = fromVertexIndex + 1, а не от 0,
+        //значит, рассматриваются только ребра вида fromVertexIndex -> toVertexIndex с toVertexIndex > fromVertexIndex
+        for (std::size_t fromVertexIndex = 0; fromVertexIndex < vertexCount; ++fromVertexIndex) {
+            for (std::size_t toVertexIndex = fromVertexIndex + 1; toVertexIndex < vertexCount; ++toVertexIndex) {
+                if (probabilityDistribution(randomGenerator) < 0.3)
+                    graph->addEdge(fromVertexIndex, toVertexIndex,
+                        static_cast<EdgeWeight>(weightDistribution(randomGenerator)));
             }
         }
-        return g;
+        return graph;
     }
 
 } // namespace lab3

@@ -135,31 +135,36 @@ namespace lab3 {
         g.addEdge(3, 4, 7);
         g.addEdge(2, 4, 2);
 
-        auto r = dijkstra(g, 0);
-        CHECK(r.dist.Get(0) == 0);
-        CHECK(r.dist.Get(1) == 4);
-        CHECK(r.dist.Get(2) == 3);
-        CHECK(r.dist.Get(3) == 6);
-        CHECK(r.dist.Get(4) == 5);
-        CHECK(r.hasPrev.Get(4));
-        CHECK(r.prev.Get(4) == 2);
+        auto r = dijkstraShortestPaths(g, 0);
+        CHECK(r.distances.Get(0) == 0);
+        CHECK(r.distances.Get(1) == 4);
+        CHECK(r.distances.Get(2) == 3);
+        CHECK(r.distances.Get(3) == 6);
+        CHECK(r.distances.Get(4) == 5);
+
+        // У вершины 0 нет предыдущей (источник)
+        CHECK(!r.previousVertices.Get(0).hasValue);
+
+        // У вершины 4 предыдущая — 2
+        CHECK(r.previousVertices.Get(4).hasValue);
+        CHECK(r.previousVertices.Get(4).storedValue == 2);
     }
 
     static void testBellmanFordNegativeCycle() {
-        DenseGraph<int, int> g(true);
+        DenseGraph<int, int> g(true); 
         for (int i = 0; i < 3; ++i) g.addVertex(i);
         g.addEdge(0, 1, 1);
         g.addEdge(1, 2, 1);
         g.addEdge(2, 0, -10);
 
-        auto r = bellmanFord(g, 0);
+        auto r = bellmanFordShortestPaths(g, 0);
         CHECK(r.hasNegativeCycle);
     }
 
     static void testPrimKruskal() {
-        auto* g = generateConnected<DenseGraph, int, int>(20, 42);
-        auto p = prim(*g);
-        auto k = kruskal(*g);
+        auto* g = generateConnectedGraph<DenseGraph, int, int>(20, 42);
+        auto p = primMinimumSpanningTree(*g);
+        auto k = kruskalMinimumSpanningTree(*g);
         CHECK(p.exists);
         CHECK(k.exists);
         CHECK(p.totalCost == k.totalCost);
@@ -173,13 +178,13 @@ namespace lab3 {
         g.addEdge(1, 2, 1);
         g.addEdge(3, 4, 1);
 
-        auto comps = connectedComponents(g);
+        auto comps = findConnectedComponents(g);
         CHECK(comps.Length() == 3);
     }
 
     static void testTopoSort() {
-        auto* g = generateDAG<SparseGraph, int, int>(10, 7);
-        auto order = topologicalSort(*g);
+        auto* g = generateDirectedAcyclicGraph<SparseGraph, int, int>(10, 7);
+        auto order = topologicalSortDAG(*g);
         CHECK(order.Length() == 10);
 
         lab2::ArraySequence<std::size_t> pos;
@@ -206,7 +211,7 @@ namespace lab3 {
 
         bool thrown = false;
         try {
-            topologicalSort(g);
+            topologicalSortDAG(g);
         }
         catch (const std::runtime_error&) {
             thrown = true;

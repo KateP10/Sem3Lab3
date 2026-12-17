@@ -2,204 +2,283 @@
 
 #include "TreeNode.h"
 
-#include <algorithm> //std::max 
-#include <cstddef> //std::size_t
-#include <functional> //std::less<K> — компаратор по умолчанию
-#include <utility> //std::move
+#include <algorithm>  //std::max
+#include <cstddef>    //std::size_t
+#include <functional> //std::less<KeyType> — компаратор по умолчанию
+#include <utility>    //std::move
 
 namespace lab2 {
 
-    template <typename K, typename V>
+    template <typename KeyType, typename ValueType>
     struct BstEntry {
-        K key{}; //ключ (по нему идет поиск и сравнение)
-        V value{}; //данные
-        int height = 1; //высота поддерева с корнем в этом узле. Нужна для балансировки
+        KeyType entryKey{};        //ключ (по нему идет поиск и сравнение)
+        ValueType entryValue{};    //данные
+        int subtreeHeight = 1;     //высота поддерева с корнем в этом узле. Нужна для балансировки
     };
 
-    template <typename K, typename V, typename Compare = std::less<K>>
-    class AvlTree {
-    public:
-        //псевдонимы
-        using Entry = BstEntry<K, V>;
-        using Node = lab1::TreeNode<Entry>;
+    template <typename KeyType,
+        typename ValueType,
+        typename KeyComparator = std::less<KeyType>>
+        class AvlTree {
+        public:
+            //псевдонимы
+            using Entry = BstEntry<KeyType, ValueType>;
+            using Node = lab1::TreeNode<Entry>;
 
-        AvlTree() = default; //конструктор по умолчанию
-        //копирование запрещено
-        AvlTree(const AvlTree&) = delete;
-        AvlTree& operator=(const AvlTree&) = delete;
-        //move-конструктор
-        AvlTree(AvlTree&& o) noexcept : root_(o.root_), size_(o.size_), cmp_(std::move(o.cmp_)) {
-            o.root_ = nullptr; 
-            o.size_ = 0;
-        }
-        //move-присваивание
-        AvlTree& operator=(AvlTree&& o) noexcept {
-            if (this != &o) {
-                destroyAll();
-                root_ = o.root_; 
-                size_ = o.size_;
-                cmp_ = std::move(o.cmp_);
-                o.root_ = nullptr; 
-                o.size_ = 0;
+            AvlTree() = default; //конструктор по умолчанию
+
+            //копирование запрещено
+            AvlTree(const AvlTree&) = delete;
+            AvlTree& operator=(const AvlTree&) = delete;
+
+            //move-конструктор
+            AvlTree(AvlTree&& otherTree) noexcept
+                : rootNode_(otherTree.rootNode_),
+                nodeCount_(otherTree.nodeCount_),
+                keyComparator_(std::move(otherTree.keyComparator_)) {
+                otherTree.rootNode_ = nullptr;
+                otherTree.nodeCount_ = 0;
             }
-            return *this;
-        }
-        ~AvlTree() { destroyAll(); }
 
-        void clear() { destroyAll(); } //сбросить дерево
-
-        void insert(const K& k, const V& v) { //вставка
-            bool ins = false;
-            root_ = insertImpl(root_, k, v, ins);
-            if (ins) ++size_;
-        }
-
-        const V* find(const K& k) const { //поиск
-            const Node* n = root_;
-            while (n) {
-                if (cmp_(k, n->data.key)) n = n->left;
-                else if (cmp_(n->data.key, k)) n = n->right;
-                else return &n->data.value;
-            }
-            return nullptr;
-        }
-
-        bool contains(const K& k) const { return find(k) != nullptr; } //проверка наличия
-
-        void erase(const K& k) { //удаление
-            bool er = false;
-            root_ = eraseImpl(root_, k, er);
-            if (er) --size_;
-        }
-        //геттеры
-        std::size_t size()  const { return size_; }
-        bool empty() const { return root_ == nullptr; }
-        int height() const { return h(root_); }
-
-        //In-order обход
-        template <typename F>
-        void forEach(F&& f) const {
-            forEachImpl(root_, f);
-        }
-
-        //обход диапазона [lo, hi] включительно
-        template <typename F>
-        void rangeForEach(const K& lo, const K& hi, F&& f) const {
-            rangeForEachImpl(root_, lo, hi, f);
-        }
-
-    private:
-        Node* root_ = nullptr; //корень
-        std::size_t size_ = 0; //число узлов
-        Compare cmp_{}; //компаратор
-
-        static int h(const Node* n) { return n ? n->data.height : 0; } //вернуть высоту поддерева с корнем n
-
-        static void fix(Node* n) { //пересчёт высоты
-            n->data.height = 1 + std::max(h(n->left), h(n->right));
-        }
-        static int balance(const Node* n) { //баланс. Если |balance| > 1 — нужно балансировать
-            return h(n->right) - h(n->left);
-        }
-        static Node* rotL(Node* x) { //левый поворот
-            Node* y = x->right;
-            x->right = y->left;
-            y->left = x;
-            fix(x); 
-            fix(y);
-            return y;
-        }
-        static Node* rotR(Node* y) { //правый поворот
-            Node* x = y->left;
-            y->left = x->right;
-            x->right = y;
-            fix(y); 
-            fix(x);
-            return x;
-        }
-        static Node* rebalance(Node* n) { //восстановление баланса
-            fix(n);
-            int b = balance(n);
-            if (b > 1) {
-                if (balance(n->right) < 0) n->right = rotR(n->right);
-                return rotL(n);
-            }
-            if (b < -1) {
-                if (balance(n->left) > 0) n->left = rotL(n->left);
-                return rotR(n);
-            }
-            return n;
-        }
-        Node* insertImpl(Node* n, const K& k, const V& v, bool& ins) { //рекурсивная вставка
-            if (!n) { 
-                ins = true; 
-                return new Node(Entry{ k, v, 1 }); 
-            }
-            if (cmp_(k, n->data.key)) n->left = insertImpl(n->left, k, v, ins);
-            else if (cmp_(n->data.key, k)) n->right = insertImpl(n->right, k, v, ins);
-            else { 
-                n->data.value = v; 
-                ins = false;
-                return n;
-            }
-            return rebalance(n);
-        }
-        static Node* extractMin(Node* n, Node*& out) { //извлечение минимума
-            if (!n->left) { 
-                out = n; 
-                return n->right;
-            }
-            n->left = extractMin(n->left, out);
-            return rebalance(n);
-        }
-        Node* eraseImpl(Node* n, const K& k, bool& er) { //рекурсивное удаление
-            if (!n) return nullptr;
-            if (cmp_(k, n->data.key)) n->left = eraseImpl(n->left, k, er);
-            else if (cmp_(n->data.key, k)) n->right = eraseImpl(n->right, k, er);
-            else {
-                er = true;
-                Node* L = n->left;
-                Node* R = n->right;
-                if (!R) {
-                    n->left = n->right = nullptr;
-                    delete n;
-                    return L;
+            //move-присваивание
+            AvlTree& operator=(AvlTree&& otherTree) noexcept {
+                if (this != &otherTree) {
+                    destroyAllNodes();
+                    rootNode_ = otherTree.rootNode_;
+                    nodeCount_ = otherTree.nodeCount_;
+                    keyComparator_ = std::move(otherTree.keyComparator_);
+                    otherTree.rootNode_ = nullptr;
+                    otherTree.nodeCount_ = 0;
                 }
-                Node* succ = nullptr;
-                R = extractMin(R, succ);
-                succ->left = L;
-                succ->right = R;
-                n->left = n->right = nullptr;
-                delete n;
-                return rebalance(succ);
+                return *this;
             }
-            return rebalance(n);
-        }
-        void destroyAll() { //рекурсивное удаление дерева
-            if (root_) { 
-                root_->destroy();
-                delete root_; 
-                root_ = nullptr;
-            }
-            size_ = 0;
-        }
 
-        template <typename F>
-        static void forEachImpl(const Node* n, F& f) { //рекурсивный in-order обход
-            if (!n) return;
-            forEachImpl(n->left, f);
-            f(n->data.key, n->data.value);
-            forEachImpl(n->right, f);
-        }
-        template <typename F>
-        void rangeForEachImpl(const Node* n, const K& lo, const K& hi, F& f) const { //рекурсивный обход диапазонаы
-            if (!n) return;
-            if (cmp_(n->data.key, lo)) { rangeForEachImpl(n->right, lo, hi, f); return; }
-            if (cmp_(hi, n->data.key)) { rangeForEachImpl(n->left, lo, hi, f); return; }
-            rangeForEachImpl(n->left, lo, hi, f);
-            f(n->data.key, n->data.value);
-            rangeForEachImpl(n->right, lo, hi, f);
-        }
+            ~AvlTree() { destroyAllNodes(); }
+
+            //сбросить дерево
+            void clear() { destroyAllNodes(); }
+
+            //вставка
+            void insert(const KeyType& key, const ValueType& value) {
+                bool wasInserted = false;
+                rootNode_ = insertRecursive(rootNode_, key, value, wasInserted);
+                if (wasInserted) ++nodeCount_;
+            }
+
+            //поиск
+            const ValueType* find(const KeyType& key) const {
+                const Node* currentNode = rootNode_;
+                while (currentNode) {
+                    if (keyComparator_(key, currentNode->nodeData.entryKey))
+                        currentNode = currentNode->leftChild;
+                    else if (keyComparator_(currentNode->nodeData.entryKey, key))
+                        currentNode = currentNode->rightChild;
+                    else
+                        return &currentNode->nodeData.entryValue;
+                }
+                return nullptr;
+            }
+
+            //проверка наличия
+            bool contains(const KeyType& key) const {
+                return find(key) != nullptr;
+            }
+
+            //удаление
+            void erase(const KeyType& key) {
+                bool wasErased = false;
+                rootNode_ = eraseRecursive(rootNode_, key, wasErased);
+                if (wasErased) --nodeCount_;
+            }
+
+            //геттеры
+            std::size_t size() const { return nodeCount_; }
+            bool empty() const { return rootNode_ == nullptr; }
+            int height() const { return nodeHeight(rootNode_); }
+
+            //In-order обход
+            template <typename CallbackType>
+            void forEach(CallbackType&& callback) const {
+                forEachRecursive(rootNode_, callback);
+            }
+
+            //обход диапазона [lowerBound, upperBound] включительно
+            template <typename CallbackType>
+            void rangeForEach(const KeyType& lowerBound,
+                const KeyType& upperBound,
+                CallbackType&& callback) const {
+                rangeForEachRecursive(rootNode_, lowerBound, upperBound, callback);
+            }
+
+        private:
+            Node* rootNode_ = nullptr;             //корень
+            std::size_t nodeCount_ = 0;            //число узлов
+            KeyComparator keyComparator_{};        //компаратор
+
+            //вернуть высоту поддерева с корнем node
+            static int nodeHeight(const Node* node) {
+                return node ? node->nodeData.subtreeHeight : 0;
+            }
+
+            //пересчёт высоты
+            static void recalculateHeight(Node* node) {
+                node->nodeData.subtreeHeight =
+                    1 + std::max(nodeHeight(node->leftChild),
+                        nodeHeight(node->rightChild));
+            }
+
+            //баланс. Если |balance| > 1 — нужно балансировать
+            static int balanceFactor(const Node* node) {
+                return nodeHeight(node->rightChild) - nodeHeight(node->leftChild);
+            }
+
+            //левый поворот
+            static Node* rotateLeft(Node* pivotNode) {
+                Node* rightChildNode = pivotNode->rightChild;
+                pivotNode->rightChild = rightChildNode->leftChild;
+                rightChildNode->leftChild = pivotNode;
+                recalculateHeight(pivotNode);
+                recalculateHeight(rightChildNode);
+                return rightChildNode;
+            }
+
+            //правый поворот
+            static Node* rotateRight(Node* pivotNode) {
+                Node* leftChildNode = pivotNode->leftChild;
+                pivotNode->leftChild = leftChildNode->rightChild;
+                leftChildNode->rightChild = pivotNode;
+                recalculateHeight(pivotNode);
+                recalculateHeight(leftChildNode);
+                return leftChildNode;
+            }
+
+            //восстановление баланса
+            static Node* rebalanceNode(Node* node) {
+                recalculateHeight(node);
+                int balance = balanceFactor(node);
+                if (balance > 1) {
+                    if (balanceFactor(node->rightChild) < 0)
+                        node->rightChild = rotateRight(node->rightChild);
+                    return rotateLeft(node);
+                }
+                if (balance < -1) {
+                    if (balanceFactor(node->leftChild) > 0)
+                        node->leftChild = rotateLeft(node->leftChild);
+                    return rotateRight(node);
+                }
+                return node;
+            }
+
+            //рекурсивная вставка
+            Node* insertRecursive(Node* node,
+                const KeyType& key,
+                const ValueType& value,
+                bool& wasInserted) {
+                if (!node) {
+                    wasInserted = true;
+                    return new Node(Entry{ key, value, 1 });
+                }
+                if (keyComparator_(key, node->nodeData.entryKey))
+                    node->leftChild =
+                    insertRecursive(node->leftChild, key, value, wasInserted);
+                else if (keyComparator_(node->nodeData.entryKey, key))
+                    node->rightChild =
+                    insertRecursive(node->rightChild, key, value, wasInserted);
+                else {
+                    node->nodeData.entryValue = value;
+                    wasInserted = false;
+                    return node;
+                }
+                return rebalanceNode(node);
+            }
+
+            //извлечение минимума
+            static Node* extractMinimumNode(Node* node, Node*& extractedNode) {
+                if (!node->leftChild) {
+                    extractedNode = node;
+                    return node->rightChild;
+                }
+                node->leftChild =
+                    extractMinimumNode(node->leftChild, extractedNode);
+                return rebalanceNode(node);
+            }
+
+            //рекурсивное удаление
+            Node* eraseRecursive(Node* node,
+                const KeyType& key,
+                bool& wasErased) {
+                if (!node) return nullptr;
+                if (keyComparator_(key, node->nodeData.entryKey))
+                    node->leftChild =
+                    eraseRecursive(node->leftChild, key, wasErased);
+                else if (keyComparator_(node->nodeData.entryKey, key))
+                    node->rightChild =
+                    eraseRecursive(node->rightChild, key, wasErased);
+                else {
+                    wasErased = true;
+                    Node* leftSubtree = node->leftChild;
+                    Node* rightSubtree = node->rightChild;
+                    if (!rightSubtree) {
+                        node->leftChild = node->rightChild = nullptr;
+                        delete node;
+                        return leftSubtree;
+                    }
+                    Node* successorNode = nullptr;
+                    rightSubtree = extractMinimumNode(rightSubtree, successorNode);
+                    successorNode->leftChild = leftSubtree;
+                    successorNode->rightChild = rightSubtree;
+                    node->leftChild = node->rightChild = nullptr;
+                    delete node;
+                    return rebalanceNode(successorNode);
+                }
+                return rebalanceNode(node);
+            }
+
+            //рекурсивное удаление дерева
+            void destroyAllNodes() {
+                if (rootNode_) {
+                    rootNode_->destroyChildren();
+                    delete rootNode_;
+                    rootNode_ = nullptr;
+                }
+                nodeCount_ = 0;
+            }
+
+            //рекурсивный in-order обход
+            template <typename CallbackType>
+            static void forEachRecursive(const Node* node,
+                CallbackType& callback) {
+                if (!node) return;
+                forEachRecursive(node->leftChild, callback);
+                callback(node->nodeData.entryKey, node->nodeData.entryValue);
+                forEachRecursive(node->rightChild, callback);
+            }
+
+            //рекурсивный обход диапазона
+            template <typename CallbackType>
+            void rangeForEachRecursive(const Node* node,
+                const KeyType& lowerBound,
+                const KeyType& upperBound,
+                CallbackType& callback) const {
+                if (!node) return;
+
+                if (keyComparator_(node->nodeData.entryKey, lowerBound)) {
+                    rangeForEachRecursive(node->rightChild,
+                        lowerBound, upperBound, callback);
+                    return;
+                }
+                if (keyComparator_(upperBound, node->nodeData.entryKey)) {
+                    rangeForEachRecursive(node->leftChild,
+                        lowerBound, upperBound, callback);
+                    return;
+                }
+
+                rangeForEachRecursive(node->leftChild,
+                    lowerBound, upperBound, callback);
+                callback(node->nodeData.entryKey, node->nodeData.entryValue);
+                rangeForEachRecursive(node->rightChild,
+                    lowerBound, upperBound, callback);
+            }
     };
 
 } // namespace lab2

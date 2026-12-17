@@ -13,173 +13,253 @@ namespace lab3 {
 
     // ================== Graph data ==================
 
-    template<typename D, typename W>
-    void printVertices(const IGraph<D, W>& g) {
-        std::cout << "Vertices (" << g.vertexCount() << "):\n";
-        g.forEachVertex([&](std::size_t id) {
-            std::cout << "  [" << std::setw(3) << id << "]  data=" << g.getVertexData(id) << "\n";
+    template<typename VertexData, typename EdgeWeight>
+    void printVertices(const IGraph<VertexData, EdgeWeight>& graph) {
+        std::cout << "Vertices (" << graph.vertexCount() << "):\n";
+        graph.forEachVertex([&](std::size_t vertexId) {
+            std::cout << "  [" << std::setw(3) << vertexId << "]  data="
+                << graph.getVertexData(vertexId) << "\n";
             });
     }
 
-    template<typename D, typename W>
-    void printEdges(const IGraph<D, W>& g) {
-        std::cout << "Edges (" << g.edgeCount() << "):\n";
-        g.forEachEdge([&](std::size_t u, std::size_t v, const W& w) {
-            std::cout << "  [" << std::setw(3) << u << "]";
-            if (g.isDirected())
-                std::cout << " --(" << std::setw(4) << w << ")-> ";
-            else
-                std::cout << " --(" << std::setw(4) << w << ")--  ";
-            std::cout << "[" << std::setw(3) << v << "]\n";
+    template<typename VertexData, typename EdgeWeight>
+    void printEdges(const IGraph<VertexData, EdgeWeight>& graph) {
+        std::cout << "Edges (" << graph.edgeCount() << "):\n";
+        graph.forEachEdge([&](std::size_t fromVertexId,
+            std::size_t toVertexId,
+            const EdgeWeight& edgeWeight) {
+                std::cout << "  [" << std::setw(3) << fromVertexId << "]";
+                if (graph.isDirected())
+                    std::cout << " --(" << std::setw(4) << edgeWeight << ")-> ";
+                else
+                    std::cout << " --(" << std::setw(4) << edgeWeight << ")--  ";
+                std::cout << "[" << std::setw(3) << toVertexId << "]\n";
             });
     }
 
-    template<typename D, typename W>
-    void printAdjacencyList(const IGraph<D, W>& g) {
+    template<typename VertexData, typename EdgeWeight>
+    void printAdjacencyList(const IGraph<VertexData, EdgeWeight>& graph) {
         std::cout << "Adjacency lists:\n";
-        g.forEachVertex([&](std::size_t id) {
-            std::cout << "  [" << std::setw(3) << id << "]:";
-            bool any = false;
-            g.forEachNeighbor(id, [&](std::size_t v, const W& w) {
-                std::cout << "  " << v << "(" << w << ")";
-                any = true;
+        graph.forEachVertex([&](std::size_t vertexId) {
+            std::cout << "  [" << std::setw(3) << vertexId << "]:";
+            bool hasNeighbor = false;
+            graph.forEachNeighbor(vertexId,
+                [&](std::size_t neighborVertexId, const EdgeWeight& edgeWeight) {
+                    std::cout << "  " << neighborVertexId
+                        << "(" << edgeWeight << ")";
+                    hasNeighbor = true;
                 });
-            if (!any) std::cout << "  (no neighbors)";
+            if (!hasNeighbor) std::cout << "  (no neighbors)";
             std::cout << "\n";
             });
     }
 
-    template<typename D, typename W>
-    void printAdjacencyMatrix(const IGraph<D, W>& g) {
-        lab2::ArraySequence<std::size_t> ids;
-        g.forEachVertex([&](std::size_t id) { ids.Append(id); });
+    template<typename VertexData, typename EdgeWeight>
+    void printAdjacencyMatrix(const IGraph<VertexData, EdgeWeight>& graph) {
+        lab2::ArraySequence<std::size_t> vertexIds;
+        graph.forEachVertex([&](std::size_t vertexId) {
+            vertexIds.Append(vertexId);
+            });
 
-        if (ids.Length() == 0) { std::cout << "  (empty)\n"; return; }
-        if (ids.Length() > 15) {
-            std::cout << "  (graph is large - " << ids.Length()
+        if (vertexIds.Length() == 0) {
+            std::cout << "  (empty)\n";
+            return;
+        }
+        if (vertexIds.Length() > 15) {
+            std::cout << "  (graph is large - " << vertexIds.Length()
                 << " vertices, matrix not shown)\n";
             return;
         }
 
         std::cout << "Adjacency matrix ('.' = no edge):\n";
         std::cout << "     ";
-        for (std::size_t j = 0; j < ids.Length(); ++j)
-            std::cout << std::setw(5) << ids.Get(j);
+        for (std::size_t columnIndex = 0;
+            columnIndex < vertexIds.Length(); ++columnIndex) {
+            std::cout << std::setw(5) << vertexIds.Get(columnIndex);
+        }
         std::cout << "\n";
 
-        for (std::size_t i = 0; i < ids.Length(); ++i) {
-            std::cout << std::setw(4) << ids.Get(i) << " [";
-            for (std::size_t j = 0; j < ids.Length(); ++j) {
-                std::size_t u = ids.Get(i), v = ids.Get(j);
-                if (g.hasEdge(u, v)) std::cout << std::setw(5) << g.getEdgeWeight(u, v);
-                else                 std::cout << std::setw(5) << ".";
+        for (std::size_t rowIndex = 0;
+            rowIndex < vertexIds.Length(); ++rowIndex) {
+            std::cout << std::setw(4) << vertexIds.Get(rowIndex) << " [";
+
+            for (std::size_t columnIndex = 0;
+                columnIndex < vertexIds.Length(); ++columnIndex) {
+                std::size_t fromVertexId = vertexIds.Get(rowIndex);
+                std::size_t toVertexId = vertexIds.Get(columnIndex);
+
+                if (graph.hasEdge(fromVertexId, toVertexId))
+                    std::cout << std::setw(5)
+                    << graph.getEdgeWeight(fromVertexId, toVertexId);
+                else
+                    std::cout << std::setw(5) << ".";
             }
             std::cout << " ]\n";
         }
     }
 
-    template<typename D, typename W>
-    void printGraph(const IGraph<D, W>& g) {
+    template<typename VertexData, typename EdgeWeight>
+    void printGraph(const IGraph<VertexData, EdgeWeight>& graph) {
         std::cout << "\n+--------------------------------------------------+\n";
-        std::cout << "|  Graph: " << (g.isDirected() ? "directed" : "undirected")
-            << ",  V=" << g.vertexCount() << ",  E=" << g.edgeCount() << "\n";
+        std::cout << "|  Graph: "
+            << (graph.isDirected() ? "directed" : "undirected")
+            << ",  V=" << graph.vertexCount()
+            << ",  E=" << graph.edgeCount() << "\n";
         std::cout << "+--------------------------------------------------+\n";
 
-        printVertices(g);
-        printEdges(g);
-        printAdjacencyList(g);
-        printAdjacencyMatrix(g);
+        printVertices(graph);
+        printEdges(graph);
+        printAdjacencyList(graph);
+        printAdjacencyMatrix(graph);
     }
 
     // ================== Result visualization ==================
 
-    template<typename W>
-    lab2::ArraySequence<std::size_t> reconstructPath(
-        const ShortestPaths<W>& res, std::size_t source, std::size_t target) {
+    // Восстановление пути по массиву previousVertices (Maybe<size_t>).
+    // previousVertices[v].hasValue == false -> предыдущей нет
+    // (источник, либо вершина недостижима).
+    template<typename EdgeWeight>
+    lab2::ArraySequence<std::size_t> reconstructShortestPath(
+        const ShortestPaths<EdgeWeight>& shortestPathsResult,
+        std::size_t sourceVertexId,
+        std::size_t targetVertexId) {
 
-        lab2::ArraySequence<std::size_t> path;
-        if (target == source) { path.Append(source); return path; }
-        if (target >= res.hasPrev.Length() || !res.hasPrev.Get(target)) return path;
+        lab2::ArraySequence<std::size_t> pathVertices;
 
-        std::size_t cur = target;
-        std::size_t safety = 0;
-        while (cur != source && safety < 10000) {
-            path.Append(cur);
-            if (!res.hasPrev.Get(cur)) return lab2::ArraySequence<std::size_t>();
-            cur = res.prev.Get(cur);
-            ++safety;
+        if (targetVertexId == sourceVertexId) {
+            pathVertices.Append(sourceVertexId);
+            return pathVertices;
         }
-        path.Append(source);
 
-        lab2::ArraySequence<std::size_t> rev;
-        for (std::size_t i = 0; i < path.Length(); ++i)
-            rev.Append(path.Get(path.Length() - 1 - i));
-        return rev;
+        if (targetVertexId >= shortestPathsResult.previousVertices.Length() ||
+            !shortestPathsResult.previousVertices.Get(targetVertexId).hasValue) {
+            return pathVertices;
+        }
+
+        std::size_t currentVertexId = targetVertexId;
+        std::size_t safetyCounter = 0;
+
+        while (currentVertexId != sourceVertexId && safetyCounter < 10000) {
+            pathVertices.Append(currentVertexId);
+
+            const auto& previousEntry =
+                shortestPathsResult.previousVertices.Get(currentVertexId);
+
+            if (!previousEntry.hasValue)
+                return lab2::ArraySequence<std::size_t>();
+
+            currentVertexId = previousEntry.storedValue;
+            ++safetyCounter;
+        }
+        pathVertices.Append(sourceVertexId);
+
+        lab2::ArraySequence<std::size_t> reversedPathVertices;
+        for (std::size_t pathIndex = 0;
+            pathIndex < pathVertices.Length(); ++pathIndex) {
+            reversedPathVertices.Append(
+                pathVertices.Get(pathVertices.Length() - 1 - pathIndex));
+        }
+        return reversedPathVertices;
     }
 
-    template<typename D, typename W>
-    void printShortestPaths(const ShortestPaths<W>& res, std::size_t source,
-        const IGraph<D, W>& g) {
-        W INF = std::numeric_limits<W>::max();
-        std::cout << "Shortest distances from vertex [" << source << "]:\n";
+    template<typename VertexData, typename EdgeWeight>
+    void printShortestPaths(
+        const ShortestPaths<EdgeWeight>& shortestPathsResult,
+        std::size_t sourceVertexId,
+        const IGraph<VertexData, EdgeWeight>& graph) {
 
-        g.forEachVertex([&](std::size_t v) {
-            if (v >= res.dist.Length()) return;
-            std::cout << "  -> [" << std::setw(3) << v << "]  ";
+        EdgeWeight infinity = std::numeric_limits<EdgeWeight>::max();
+        std::cout << "Shortest distances from vertex ["
+            << sourceVertexId << "]:\n";
 
-            if (v != source && res.dist.Get(v) == INF) {
+        graph.forEachVertex([&](std::size_t vertexId) {
+            if (vertexId >= shortestPathsResult.distances.Length()) return;
+
+            std::cout << "  -> [" << std::setw(3) << vertexId << "]  ";
+
+            if (vertexId != sourceVertexId &&
+                shortestPathsResult.distances.Get(vertexId) == infinity) {
                 std::cout << "unreachable\n";
                 return;
             }
-            std::cout << "dist=" << res.dist.Get(v);
-            if (v != source) {
-                auto path = reconstructPath(res, source, v);
-                if (path.Length() > 0) {
+
+            std::cout << "dist="
+                << shortestPathsResult.distances.Get(vertexId);
+
+            if (vertexId != sourceVertexId) {
+                auto pathVertices = reconstructShortestPath(
+                    shortestPathsResult, sourceVertexId, vertexId);
+
+                if (pathVertices.Length() > 0) {
                     std::cout << "   path: ";
-                    for (std::size_t i = 0; i + 1 < path.Length(); ++i) {
-                        std::size_t u = path.Get(i), t = path.Get(i + 1);
-                        W w = g.getEdgeWeight(u, t);
-                        std::cout << "[" << u << "]--(" << w << ")--> ";
+                    for (std::size_t pathIndex = 0;
+                        pathIndex + 1 < pathVertices.Length(); ++pathIndex) {
+                        std::size_t fromVertexId = pathVertices.Get(pathIndex);
+                        std::size_t toVertexId =
+                            pathVertices.Get(pathIndex + 1);
+                        EdgeWeight edgeWeight =
+                            graph.getEdgeWeight(fromVertexId, toVertexId);
+
+                        std::cout << "[" << fromVertexId << "]--("
+                            << edgeWeight << ")--> ";
                     }
-                    std::cout << "[" << path.Get(path.Length() - 1) << "]";
+                    std::cout << "["
+                        << pathVertices.Get(pathVertices.Length() - 1)
+                        << "]";
                 }
             }
             std::cout << "\n";
             });
     }
 
-    template<typename W>
-    void printMST(const MSTResult<W>& res) {
-        if (!res.exists) {
+    template<typename EdgeWeight>
+    void printMST(const MSTResult<EdgeWeight>& mstResult) {
+        if (!mstResult.exists) {
             std::cout << "MST does NOT exist (graph is disconnected)\n";
             return;
         }
-        std::cout << "Minimum spanning tree (" << res.edges.Length() << " edges):\n";
-        for (std::size_t i = 0; i < res.edges.Length(); ++i) {
-            std::cout << "  [" << res.edges.Get(i).from << "] --- ["
-                << res.edges.Get(i).to << "]\n";
+
+        std::cout << "Minimum spanning tree ("
+            << mstResult.treeEdges.Length() << " edges):\n";
+
+        for (std::size_t edgeIndex = 0;
+            edgeIndex < mstResult.treeEdges.Length(); ++edgeIndex) {
+            const EdgeKey& currentEdge = mstResult.treeEdges.Get(edgeIndex);
+            std::cout << "  [" << currentEdge.fromVertexId << "] --- ["
+                << currentEdge.toVertexId << "]\n";
         }
-        std::cout << "Total cost: " << res.totalCost << "\n";
+        std::cout << "Total cost: " << mstResult.totalCost << "\n";
     }
 
     inline void printComponents(
-        const lab2::ArraySequence<lab2::ArraySequence<std::size_t>>& comps) {
-        std::cout << "Connected components (" << comps.Length() << "):\n";
-        for (std::size_t i = 0; i < comps.Length(); ++i) {
-            std::cout << "  Component " << (i + 1) << "  { ";
-            for (std::size_t j = 0; j < comps.Get(i).Length(); ++j) {
-                if (j) std::cout << ", ";
-                std::cout << comps.Get(i).Get(j);
+        const lab2::ArraySequence<lab2::ArraySequence<std::size_t>>& components) {
+
+        std::cout << "Connected components (" << components.Length() << "):\n";
+
+        for (std::size_t componentIndex = 0;
+            componentIndex < components.Length(); ++componentIndex) {
+
+            std::cout << "  Component " << (componentIndex + 1) << "  { ";
+
+            const auto& currentComponent = components.Get(componentIndex);
+            for (std::size_t vertexIndex = 0;
+                vertexIndex < currentComponent.Length(); ++vertexIndex) {
+                if (vertexIndex) std::cout << ", ";
+                std::cout << currentComponent.Get(vertexIndex);
             }
             std::cout << " }\n";
         }
     }
 
-    inline void printTopoSort(const lab2::ArraySequence<std::size_t>& order) {
-        std::cout << "Topological order (" << order.Length() << "):\n  ";
-        for (std::size_t i = 0; i < order.Length(); ++i) {
-            if (i) std::cout << "  ->  ";
-            std::cout << "[" << order.Get(i) << "]";
+    inline void printTopoSort(
+        const lab2::ArraySequence<std::size_t>& sortedOrder) {
+
+        std::cout << "Topological order (" << sortedOrder.Length() << "):\n  ";
+
+        for (std::size_t positionIndex = 0;
+            positionIndex < sortedOrder.Length(); ++positionIndex) {
+            if (positionIndex) std::cout << "  ->  ";
+            std::cout << "[" << sortedOrder.Get(positionIndex) << "]";
         }
         std::cout << "\n";
     }

@@ -1,248 +1,396 @@
 #pragma once
 
-#include "Sequence.h" //ArraySequence<T>, Maybe<T>, базовый Sequence<T>
-#include "AvlTree.h" //AvlTree<K, V>
+#include "Sequence.h"   //ArraySequence<T>, Maybe<T>, базовый Sequence<T>
+#include "AvlTree.h"    //AvlTree<K, V>
 
-#include <cstddef> //std::size_t
-#include <functional> //std::function
-#include <limits> //std::numeric_limits<std::size_t>::max()
-#include <stdexcept> //std::out_of_range, std::invalid_argument
+#include <cstddef>
+#include <functional>
+#include <limits>
+#include <stdexcept>
 
 namespace lab3 {
 
     // ================= IGraph =================
-    template<typename Data, typename Weight>
+    template<typename VertexData, typename EdgeWeight>
     class IGraph {
     public:
-        virtual ~IGraph() = default; //деструктор
+        virtual ~IGraph() = default;
 
-        virtual std::size_t addVertex(const Data& d) = 0; //добавить вершину с данными d, возвращает id новой вершины
-        virtual bool hasVertex(std::size_t id) const = 0; //есть ли вершина с таким id
-        virtual const Data& getVertexData(std::size_t id) const = 0; //получить данные вершины
-        virtual void removeVertex(std::size_t id) = 0; //удалить вершину, при удалении вершины все инцидентные ребра тоже удаляются
+        virtual std::size_t addVertex(const VertexData& vertexData) = 0;
+        virtual bool hasVertex(std::size_t vertexId) const = 0;
+        virtual const VertexData& getVertexData(std::size_t vertexId) const = 0;
+        virtual void removeVertex(std::size_t vertexId) = 0;
 
-        virtual void addEdge(std::size_t from, std::size_t to, const Weight& w) = 0; //добавить ребро from -> to с весом w
-        virtual bool hasEdge(std::size_t from, std::size_t to) const = 0; //есть ли ребро
-        virtual Weight getEdgeWeight(std::size_t from, std::size_t to) const = 0; //получить вес
-        virtual void removeEdge(std::size_t from, std::size_t to) = 0; //удалить ребро
-        //вызвать f(neighbor_id, weight) для каждого соседа вершины v
-        virtual void forEachNeighbor(std::size_t v, const std::function<void(std::size_t, const Weight&)>& f) const = 0;
-        //вызвать f(id) для каждой существующей вершины
-        virtual void forEachVertex(const std::function<void(std::size_t)>& f) const = 0;
-        //вызвать f(from, to, weight) для каждого ребра
-        virtual void forEachEdge(const std::function<void(std::size_t, std::size_t, const Weight&)>& f) const = 0;
+        virtual void addEdge(std::size_t fromVertexId,
+            std::size_t toVertexId,
+            const EdgeWeight& edgeWeight) = 0;
+        virtual bool hasEdge(std::size_t fromVertexId,
+            std::size_t toVertexId) const = 0;
+        virtual EdgeWeight getEdgeWeight(std::size_t fromVertexId,
+            std::size_t toVertexId) const = 0;
+        virtual void removeEdge(std::size_t fromVertexId,
+            std::size_t toVertexId) = 0;
 
-        virtual std::size_t vertexCount() const = 0; //количество вершин
-        virtual std::size_t edgeCount() const = 0; //количество ребер
-        virtual bool isDirected() const = 0; //направленность
+        virtual void forEachNeighbor(
+            std::size_t vertexId,
+            const std::function<void(std::size_t, const EdgeWeight&)>& neighborCallback
+        ) const = 0;
+
+        virtual void forEachVertex(
+            const std::function<void(std::size_t)>& vertexCallback
+        ) const = 0;
+
+        virtual void forEachEdge(
+            const std::function<void(std::size_t, std::size_t, const EdgeWeight&)>& edgeCallback
+        ) const = 0;
+
+        virtual std::size_t vertexCount() const = 0;
+        virtual std::size_t edgeCount() const = 0;
+        virtual bool isDirected() const = 0;
     };
 
     // ================= DenseGraph =================
-    //плотная матрица смежности
-    template<typename Data, typename Weight>
-    class DenseGraph : public IGraph<Data, Weight> {
-        lab2::ArraySequence<Data> vertices_; //данные вершин (индекс в ArraySequence совпадает с id вершины)
-        lab2::ArraySequence<lab2::Maybe<Weight>> matrix_; //плоская матрица смежности. Размер n_ * n_. Ячейка [i * n_ + j] соответствует ребру i -> j
-        lab2::ArraySequence<bool> alive_; //флаги «вершина жива»
-        std::size_t n_ = 0; //размер матрицы
-        std::size_t aliveCount_ = 0; //число живых вершин
-        bool directed_; //направленный ли граф
-         
-        std::size_t idx(std::size_t from, std::size_t to) const { //превращает пару (from, to) в индекс плоского массива (from * n_ + to)
-            return from * n_ + to;
+    template<typename VertexData, typename EdgeWeight>
+    class DenseGraph : public IGraph<VertexData, EdgeWeight> {
+
+        lab2::ArraySequence<VertexData> vertexDataList_;
+        lab2::ArraySequence<lab2::Maybe<EdgeWeight>> adjacencyMatrix_;
+        lab2::ArraySequence<bool> isVertexAlive_;
+
+        std::size_t matrixDimension_ = 0;
+        std::size_t aliveVertexCount_ = 0;
+        bool isDirected_;
+
+        std::size_t matrixIndex(std::size_t fromVertexId,
+            std::size_t toVertexId) const {
+            return fromVertexId * matrixDimension_ + toVertexId;
+        }
+
+        // Пустая ячейка — Maybe с hasValue = false
+        static lab2::Maybe<EdgeWeight> emptyCell() {
+            return lab2::Maybe<EdgeWeight>{};
+        }
+
+        // Ячейка с ребром
+        static lab2::Maybe<EdgeWeight> cellWithEdge(const EdgeWeight& edgeWeight) {
+            return lab2::Maybe<EdgeWeight>{ true, edgeWeight };
         }
 
     public:
-        //explicit — запрет неявного преобразования bool в DenseGraph
-        explicit DenseGraph(bool directed) : directed_(directed) {}
+        explicit DenseGraph(bool directed) : isDirected_(directed) {}
 
-        std::size_t addVertex(const Data& d) override { //добавление вершины
-            std::size_t newN = n_ + 1;
-            lab2::ArraySequence<lab2::Maybe<Weight>> newM;
-            newM.Reserve(newN * newN);
-            for (std::size_t i = 0; i < newN * newN; ++i) newM.Append({}); //Append({}) — Maybe<Weight>{}, то есть {false, Weight{}}
-            //копируем старую матрицу в новую
-            for (std::size_t i = 0; i < n_; ++i)
-                for (std::size_t j = 0; j < n_; ++j)
-                    newM.Get(i * newN + j) = matrix_.Get(i * n_ + j);
-            matrix_ = std::move(newM); //переносим владение массивом из newM в matrix_
-            vertices_.Append(d);
-            alive_.Append(true);
-            ++aliveCount_;
-            return n_++; //возвращаем старое значение n_ (это id новой вершины — он равен n_ до инкремента), потом увеличиваем n_
+        std::size_t addVertex(const VertexData& vertexData) override {
+            std::size_t newDimension = matrixDimension_ + 1;
+
+            lab2::ArraySequence<lab2::Maybe<EdgeWeight>> newMatrix;
+            newMatrix.Reserve(newDimension * newDimension);
+            for (std::size_t cellIndex = 0;
+                cellIndex < newDimension * newDimension; ++cellIndex) {
+                newMatrix.Append(emptyCell());
+            }
+
+            for (std::size_t rowIndex = 0; rowIndex < matrixDimension_; ++rowIndex) {
+                for (std::size_t columnIndex = 0;
+                    columnIndex < matrixDimension_; ++columnIndex) {
+                    // было: newMatrix.Get(rowIndex * newDimension + columnIndex) = ...
+                    newMatrix.Set(
+                        rowIndex * newDimension + columnIndex,
+                        adjacencyMatrix_.Get(rowIndex * matrixDimension_ + columnIndex));
+                }
+            }
+
+            adjacencyMatrix_ = std::move(newMatrix);
+            vertexDataList_.Append(vertexData);
+            isVertexAlive_.Append(true);
+            ++aliveVertexCount_;
+            return matrixDimension_++;
         }
 
-        bool hasVertex(std::size_t id) const override { //есть ли вершина
-            return id < n_ && alive_.Get(id);
+        bool hasVertex(std::size_t vertexId) const override {
+            return vertexId < matrixDimension_ && isVertexAlive_.Get(vertexId);
         }
-        const Data& getVertexData(std::size_t id) const override { //получить данные из вершины
-            if (!hasVertex(id)) throw std::out_of_range("DenseGraph: no vertex");
-            return vertices_.Get(id);
+
+        const VertexData& getVertexData(std::size_t vertexId) const override {
+            if (!hasVertex(vertexId))
+                throw std::out_of_range("DenseGraph: no vertex");
+            return vertexDataList_.Get(vertexId);
         }
-        void removeVertex(std::size_t id) override { //удалить вершину
-            if (!hasVertex(id)) return;
-            alive_.Get(id) = false;
-            --aliveCount_;
-            //удаляем все ребра, инцидентные вершине
-            for (std::size_t i = 0; i < n_; ++i) {
-                matrix_.Get(idx(id, i)).has = false;
-                matrix_.Get(idx(i, id)).has = false;
+
+        void removeVertex(std::size_t vertexId) override {
+            if (!hasVertex(vertexId)) return;
+
+            // было: isVertexAlive_.Get(vertexId) = false;
+            isVertexAlive_.Set(vertexId, false);
+            --aliveVertexCount_;
+
+            for (std::size_t otherVertexId = 0;
+                otherVertexId < matrixDimension_; ++otherVertexId) {
+                // было: adjacencyMatrix_.Get(...).hasValue = false;
+                adjacencyMatrix_.Set(matrixIndex(vertexId, otherVertexId), emptyCell());
+                adjacencyMatrix_.Set(matrixIndex(otherVertexId, vertexId), emptyCell());
             }
         }
 
-        void addEdge(std::size_t from, std::size_t to, const Weight& w) override { //добавить ребро
-            if (!hasVertex(from) || !hasVertex(to))
+        void addEdge(std::size_t fromVertexId,
+            std::size_t toVertexId,
+            const EdgeWeight& edgeWeight) override {
+            if (!hasVertex(fromVertexId) || !hasVertex(toVertexId))
                 throw std::invalid_argument("DenseGraph: vertex missing");
-            matrix_.Get(idx(from, to)) = { true, w };
-            if (!directed_) matrix_.Get(idx(to, from)) = { true, w }; //гарантирует симметрию матрицы
+
+            // было: adjacencyMatrix_.Get(...) = { true, edgeWeight };
+            adjacencyMatrix_.Set(matrixIndex(fromVertexId, toVertexId),
+                cellWithEdge(edgeWeight));
+
+            if (!isDirected_)
+                adjacencyMatrix_.Set(matrixIndex(toVertexId, fromVertexId),
+                    cellWithEdge(edgeWeight));
         }
-        bool hasEdge(std::size_t from, std::size_t to) const override { //есть ли ребро
-            if (!hasVertex(from) || !hasVertex(to)) return false;
-            return matrix_.Get(idx(from, to)).has;
+
+        bool hasEdge(std::size_t fromVertexId,
+            std::size_t toVertexId) const override {
+            if (!hasVertex(fromVertexId) || !hasVertex(toVertexId)) return false;
+            return adjacencyMatrix_.Get(matrixIndex(fromVertexId, toVertexId)).hasValue;
         }
-        Weight getEdgeWeight(std::size_t from, std::size_t to) const override { //получить вес ребра
-            if (!hasEdge(from, to)) throw std::out_of_range("DenseGraph: no edge");
-            return matrix_.Get(idx(from, to)).value;
+
+        EdgeWeight getEdgeWeight(std::size_t fromVertexId,
+            std::size_t toVertexId) const override {
+            if (!hasEdge(fromVertexId, toVertexId))
+                throw std::out_of_range("DenseGraph: no edge");
+            return adjacencyMatrix_.Get(matrixIndex(fromVertexId, toVertexId)).storedValue;
         }
-        void removeEdge(std::size_t from, std::size_t to) override { //удалить ребро
-            if (!hasVertex(from) || !hasVertex(to)) return;
-            matrix_.Get(idx(from, to)).has = false;
-            if (!directed_) matrix_.Get(idx(to, from)).has = false;
+
+        void removeEdge(std::size_t fromVertexId,
+            std::size_t toVertexId) override {
+            if (!hasVertex(fromVertexId) || !hasVertex(toVertexId)) return;
+
+            // было: adjacencyMatrix_.Get(...).hasValue = false;
+            adjacencyMatrix_.Set(matrixIndex(fromVertexId, toVertexId), emptyCell());
+            if (!isDirected_)
+                adjacencyMatrix_.Set(matrixIndex(toVertexId, fromVertexId), emptyCell());
         }
-        //для каждого соседа вершины
-        void forEachNeighbor(std::size_t v, const std::function<void(std::size_t, const Weight&)>& f) const override {
-            for (std::size_t u = 0; u < n_; ++u) {
-                if (!alive_.Get(u)) continue;
-                const auto& c = matrix_.Get(idx(v, u));
-                if (c.has) f(u, c.value); //c.has — есть ли ребро v -> u
+
+        void forEachNeighbor(
+            std::size_t vertexId,
+            const std::function<void(std::size_t, const EdgeWeight&)>& neighborCallback
+        ) const override {
+            for (std::size_t neighborVertexId = 0;
+                neighborVertexId < matrixDimension_; ++neighborVertexId) {
+
+                if (!isVertexAlive_.Get(neighborVertexId)) continue;
+
+                const auto& matrixCell =
+                    adjacencyMatrix_.Get(matrixIndex(vertexId, neighborVertexId));
+
+                if (matrixCell.hasValue)
+                    neighborCallback(neighborVertexId, matrixCell.storedValue);
             }
         }
-        //для каждой вершины
-        void forEachVertex(const std::function<void(std::size_t)>& f) const override {
-            for (std::size_t i = 0; i < n_; ++i) if (alive_.Get(i)) f(i);
+
+        void forEachVertex(
+            const std::function<void(std::size_t)>& vertexCallback
+        ) const override {
+            for (std::size_t vertexId = 0;
+                vertexId < matrixDimension_; ++vertexId) {
+                if (isVertexAlive_.Get(vertexId))
+                    vertexCallback(vertexId);
+            }
         }
-        //для каждого ребра
-        void forEachEdge(const std::function<void(std::size_t, std::size_t, const Weight&)>& f) const override {
-            for (std::size_t i = 0; i < n_; ++i) {
-                if (!alive_.Get(i)) continue;
-                for (std::size_t j = 0; j < n_; ++j) {
-                    if (!alive_.Get(j)) continue;
-                    if (!directed_ && i >= j) continue;
-                    const auto& c = matrix_.Get(idx(i, j));
-                    if (c.has) f(i, j, c.value);
+
+        void forEachEdge(
+            const std::function<void(std::size_t, std::size_t, const EdgeWeight&)>& edgeCallback
+        ) const override {
+            for (std::size_t fromVertexId = 0;
+                fromVertexId < matrixDimension_; ++fromVertexId) {
+
+                if (!isVertexAlive_.Get(fromVertexId)) continue;
+
+                for (std::size_t toVertexId = 0;
+                    toVertexId < matrixDimension_; ++toVertexId) {
+
+                    if (!isVertexAlive_.Get(toVertexId)) continue;
+                    if (!isDirected_ && fromVertexId >= toVertexId) continue;
+
+                    const auto& matrixCell =
+                        adjacencyMatrix_.Get(matrixIndex(fromVertexId, toVertexId));
+
+                    if (matrixCell.hasValue)
+                        edgeCallback(fromVertexId, toVertexId, matrixCell.storedValue);
                 }
             }
         }
 
-        std::size_t vertexCount() const override { return aliveCount_; } //количество вершин
-        std::size_t edgeCount() const override { //количество ребер
-            std::size_t cnt = 0;
-            for (std::size_t i = 0; i < n_; ++i) {
-                if (!alive_.Get(i)) continue;
-                for (std::size_t j = 0; j < n_; ++j) {
-                    if (!alive_.Get(j)) continue;
-                    if (!directed_ && i >= j) continue;
-                    if (matrix_.Get(idx(i, j)).has) ++cnt;
+        std::size_t vertexCount() const override {
+            return aliveVertexCount_;
+        }
+
+        std::size_t edgeCount() const override {
+            std::size_t edgeTotal = 0;
+
+            for (std::size_t fromVertexId = 0;
+                fromVertexId < matrixDimension_; ++fromVertexId) {
+
+                if (!isVertexAlive_.Get(fromVertexId)) continue;
+
+                for (std::size_t toVertexId = 0;
+                    toVertexId < matrixDimension_; ++toVertexId) {
+
+                    if (!isVertexAlive_.Get(toVertexId)) continue;
+                    if (!isDirected_ && fromVertexId >= toVertexId) continue;
+
+                    if (adjacencyMatrix_.Get(
+                        matrixIndex(fromVertexId, toVertexId)).hasValue) {
+                        ++edgeTotal;
+                    }
                 }
             }
-            return cnt;
+            return edgeTotal;
         }
-        bool isDirected() const override { return directed_; } //ориентированный или нет
+
+        bool isDirected() const override { return isDirected_; }
     };
 
     // ================= SparseGraph =================
-    //AvlTree требует operator< для ключа
     struct EdgeKey {
-        std::size_t from = 0;
-        std::size_t to = 0;
-        bool operator<(const EdgeKey& o) const {
-            return from != o.from ? from < o.from : to < o.to; //если from различаются, сравниваем from; иначе сравниваем to
+        std::size_t fromVertexId = 0;
+        std::size_t toVertexId = 0;
+
+        bool operator<(const EdgeKey& otherKey) const {
+            return fromVertexId != otherKey.fromVertexId
+                ? fromVertexId < otherKey.fromVertexId
+                : toVertexId < otherKey.toVertexId;
         }
     };
-    //реализация через разреженную матрицу на AVL-дереве
-    template<typename Data, typename Weight>
-    class SparseGraph : public IGraph<Data, Weight> {
-        lab2::AvlTree<std::size_t, Data> vertices_; //вершины. Ключ — id, значение — Data
-        lab2::AvlTree<EdgeKey, Weight> edges_; //ребра. Ключ — EdgeKey{from, to}, значение — Weight
-        std::size_t nextId_ = 0; //счетчик для выдачи id новым вершинам
-        bool directed_; //направленность
+
+    template<typename VertexData, typename EdgeWeight>
+    class SparseGraph : public IGraph<VertexData, EdgeWeight> {
+
+        lab2::AvlTree<std::size_t, VertexData> vertexDataTree_;
+        lab2::AvlTree<EdgeKey, EdgeWeight> edgeWeightTree_;
+        std::size_t nextVertexId_ = 0;
+        bool isDirected_;
 
     public:
-        explicit SparseGraph(bool directed) : directed_(directed) {}
+        explicit SparseGraph(bool directed) : isDirected_(directed) {}
 
-        std::size_t addVertex(const Data& d) override { //добавить вершину
-            std::size_t id = nextId_++;
-            vertices_.insert(id, d);
-            return id;
-        }
-        bool hasVertex(std::size_t id) const override { //есть ли вершина
-            return vertices_.contains(id);
-        }
-        const Data& getVertexData(std::size_t id) const override { //получить данные из вершины
-            const Data* p = vertices_.find(id);
-            if (!p) throw std::out_of_range("SparseGraph: no vertex");
-            return *p;
-        }
-        static bool isIncident(const EdgeKey& e, std::size_t id) { //является ли ребро инцидентным вершине
-            return e.from == id || e.to == id;
-        }
-        void removeVertex(std::size_t id) override { //удалить вершину
-            if (!hasVertex(id)) return;
-            vertices_.erase(id);
-            //проходим по всем рёбрам и собираем те, которые инцидентны вершине id (from == id или to == id), складываем в toRemove
-            lab2::ArraySequence<EdgeKey> toRemove;
-            edges_.forEach([&toRemove, id](const EdgeKey& e, const Weight&) {
-                if (isIncident(e, id)) {
-                    toRemove.Append(e);
-                }
-            });
-            for (std::size_t i = 0; i < toRemove.Length(); ++i)
-                edges_.erase(toRemove.Get(i));
+        std::size_t addVertex(const VertexData& vertexData) override {
+            std::size_t vertexId = nextVertexId_++;
+            vertexDataTree_.insert(vertexId, vertexData);
+            return vertexId;
         }
 
-        void addEdge(std::size_t from, std::size_t to, const Weight& w) override { //добавить ребро
-            if (!hasVertex(from) || !hasVertex(to)) throw std::invalid_argument("SparseGraph: vertex missing");
-            edges_.insert({ from, to }, w);
-            if (!directed_) edges_.insert({ to, from }, w);
+        bool hasVertex(std::size_t vertexId) const override {
+            return vertexDataTree_.contains(vertexId);
         }
-        bool hasEdge(std::size_t from, std::size_t to) const override { //есть ли ребро
-            if (!hasVertex(from) || !hasVertex(to)) return false;
-            return edges_.contains({ from, to });
+
+        const VertexData& getVertexData(std::size_t vertexId) const override {
+            const VertexData* foundVertexData = vertexDataTree_.find(vertexId);
+            if (!foundVertexData)
+                throw std::out_of_range("SparseGraph: no vertex");
+            return *foundVertexData;
         }
-        Weight getEdgeWeight(std::size_t from, std::size_t to) const override { //получить вес ребра
-            const Weight* p = edges_.find({ from, to });
-            if (!p) throw std::out_of_range("SparseGraph: no edge");
-            return *p;
+
+        static bool isIncident(const EdgeKey& edgeKey, std::size_t vertexId) {
+            return edgeKey.fromVertexId == vertexId ||
+                edgeKey.toVertexId == vertexId;
         }
-        void removeEdge(std::size_t from, std::size_t to) override { //удалить ребро
-            edges_.erase({ from, to });
-            if (!directed_) edges_.erase({ to, from });
+
+        void removeVertex(std::size_t vertexId) override {
+            if (!hasVertex(vertexId)) return;
+
+            vertexDataTree_.erase(vertexId);
+
+            lab2::ArraySequence<EdgeKey> incidentEdges;
+            edgeWeightTree_.forEach(
+                [&incidentEdges, vertexId](const EdgeKey& edgeKey, const EdgeWeight&) {
+                    if (isIncident(edgeKey, vertexId))
+                        incidentEdges.Append(edgeKey);
+                });
+
+            for (std::size_t edgeIndex = 0;
+                edgeIndex < incidentEdges.Length(); ++edgeIndex) {
+                edgeWeightTree_.erase(incidentEdges.Get(edgeIndex));
+            }
         }
-        //применить функцию ко всем соседям
-        void forEachNeighbor(std::size_t v, const std::function<void(std::size_t, const Weight&)>& f) const override {
-            edges_.rangeForEach(
-                { v, 0 },
-                { v, std::numeric_limits<std::size_t>::max() }, //std::numeric_limits<std::size_t>::max() — верхняя граница, любой реальный to меньше
-                [&f, v](const EdgeKey& k, const Weight& w) {
-                    if (k.from == v) f(k.to, w);
+
+        void addEdge(std::size_t fromVertexId,
+            std::size_t toVertexId,
+            const EdgeWeight& edgeWeight) override {
+            if (!hasVertex(fromVertexId) || !hasVertex(toVertexId))
+                throw std::invalid_argument("SparseGraph: vertex missing");
+
+            edgeWeightTree_.insert({ fromVertexId, toVertexId }, edgeWeight);
+            if (!isDirected_)
+                edgeWeightTree_.insert({ toVertexId, fromVertexId }, edgeWeight);
+        }
+
+        bool hasEdge(std::size_t fromVertexId,
+            std::size_t toVertexId) const override {
+            if (!hasVertex(fromVertexId) || !hasVertex(toVertexId)) return false;
+            return edgeWeightTree_.contains({ fromVertexId, toVertexId });
+        }
+
+        EdgeWeight getEdgeWeight(std::size_t fromVertexId,
+            std::size_t toVertexId) const override {
+            const EdgeWeight* foundEdgeWeight =
+                edgeWeightTree_.find({ fromVertexId, toVertexId });
+            if (!foundEdgeWeight)
+                throw std::out_of_range("SparseGraph: no edge");
+            return *foundEdgeWeight;
+        }
+
+        void removeEdge(std::size_t fromVertexId,
+            std::size_t toVertexId) override {
+            edgeWeightTree_.erase({ fromVertexId, toVertexId });
+            if (!isDirected_)
+                edgeWeightTree_.erase({ toVertexId, fromVertexId });
+        }
+
+        void forEachNeighbor(
+            std::size_t vertexId,
+            const std::function<void(std::size_t, const EdgeWeight&)>& neighborCallback
+        ) const override {
+            edgeWeightTree_.rangeForEach(
+                { vertexId, 0 },
+                { vertexId, std::numeric_limits<std::size_t>::max() },
+                [&neighborCallback, vertexId](const EdgeKey& edgeKey,
+                    const EdgeWeight& edgeWeight) {
+                        if (edgeKey.fromVertexId == vertexId)
+                            neighborCallback(edgeKey.toVertexId, edgeWeight);
                 });
         }
-        //для каждой вершины
-        void forEachVertex(const std::function<void(std::size_t)>& f) const override {
-            vertices_.forEach([&f](std::size_t id, const Data&) { f(id); }); //по возрастанию id
-        }
-        //для каждого ребра
-        void forEachEdge(const std::function<void(std::size_t, std::size_t, const Weight&)>& f) const override {
-            edges_.forEach([&](const EdgeKey& k, const Weight& w) {
-                if (directed_ || k.from < k.to) f(k.from, k.to, w); //для неориентированного
+
+        void forEachVertex(
+            const std::function<void(std::size_t)>& vertexCallback
+        ) const override {
+            vertexDataTree_.forEach(
+                [&vertexCallback](std::size_t vertexId, const VertexData&) {
+                    vertexCallback(vertexId);
                 });
         }
 
-        std::size_t vertexCount() const override { return vertices_.size(); } //количество вершин
-        std::size_t edgeCount() const override { //количество ребер
-            return directed_ ? edges_.size() : edges_.size() / 2;
+        void forEachEdge(
+            const std::function<void(std::size_t, std::size_t, const EdgeWeight&)>& edgeCallback
+        ) const override {
+            edgeWeightTree_.forEach(
+                [&](const EdgeKey& edgeKey, const EdgeWeight& edgeWeight) {
+                    if (isDirected_ || edgeKey.fromVertexId < edgeKey.toVertexId)
+                        edgeCallback(edgeKey.fromVertexId,
+                            edgeKey.toVertexId,
+                            edgeWeight);
+                });
         }
-        bool isDirected() const override { return directed_; } //ориентированный ли
+
+        std::size_t vertexCount() const override {
+            return vertexDataTree_.size();
+        }
+
+        std::size_t edgeCount() const override {
+            return isDirected_
+                ? edgeWeightTree_.size()
+                : edgeWeightTree_.size() / 2;
+        }
+
+        bool isDirected() const override { return isDirected_; }
     };
 
 } // namespace lab3

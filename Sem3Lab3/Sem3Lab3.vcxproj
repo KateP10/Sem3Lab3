@@ -128,9 +128,6 @@
     <ClCompile Include="tests.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="ReadMe.md" />
-  </ItemGroup>
-  <ItemGroup>
     <ClInclude Include="Algorithms.h" />
     <ClInclude Include="AvlTree.h" />
     <ClInclude Include="Benchmark.h" />
