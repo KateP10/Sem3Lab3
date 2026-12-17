@@ -151,7 +151,7 @@ namespace lab3 {
     }
 
     static void testBellmanFordNegativeCycle() {
-        DenseGraph<int, int> g(true); 
+        DenseGraph<int, int> g(true);
         for (int i = 0; i < 3; ++i) g.addVertex(i);
         g.addEdge(0, 1, 1);
         g.addEdge(1, 2, 1);
